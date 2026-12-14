@@ -34,8 +34,11 @@ def search():
     if kind in ("runs", "people"):
         admin_only()
     users = owners()
-    choices = dict(users=users, types=rows("SELECT id,name FROM sample_type ORDER BY name"),
-                   runs=rows("SELECT id,name FROM run_type") if session["is_admin"] else [])
+    runs = {"Active run types": [], "Retired run types": []}
+    if session["is_admin"]:
+        for key, name, retired in rows("SELECT id,name,retired FROM run_type ORDER BY name"):
+            runs["Retired run types" if retired else "Active run types"].append((key, name))
+    choices = dict(users=users, types=rows("SELECT id,name FROM sample_type ORDER BY name"), runs=runs)
     if not kind:
         return render_template("search.html", **choices)
     params = []
@@ -81,7 +84,7 @@ def search():
         column = {"submitted": "sample.submitted_date", "accepted": "sample.received_date"}.get(args.get("date_type"))
     elif kind == "runs":
         headers = ["Run ID", "Folder", "Date", "Flowcell ID", "Run type", "Instrument"]
-        link = ""
+        link = "/new_flowcell?flowcell_id="
         sql = """SELECT run.id,run.run_folder_name,run.date,run.flowcell_id,run_type.name,instrument.description
                  FROM run JOIN flowcell ON run.flowcell_id=flowcell.id
                  JOIN run_type ON flowcell.run_type_id=run_type.id JOIN instrument ON run.instrument_id=instrument.id"""
@@ -89,7 +92,7 @@ def search():
         match("flowcell_id", "run.flowcell_id", True)
         match("run_type", "run_type.id", True)
         match("name", "run.run_folder_name")
-        column = "run.date" if args.get("from") or args.get("to") else None
+        column = "run.date"
     elif kind == "people":
         headers = ["ID", "First name", "Last name", "Email", "Active", "Complete"]
         link = "/change_details?person_id="
@@ -102,8 +105,19 @@ def search():
     else:
         abort(400)
     if column:
-        filters.append(f"{column}>=%s AND {column}<%s")
-        params.extend(months())
+        try:
+            start = date.fromisoformat(args["from"]) if args.get("from") else None
+            end = date.fromisoformat(args["to"]) if args.get("to") else None
+        except ValueError:
+            raise BadRequest("Enter a valid date.") from None
+        if start and end and start > end:
+            raise BadRequest("From date must be on or before To date.")
+        if start:
+            filters.append(f"{column} >= %s")
+            params.append(start)
+        if end:
+            filters.append(f"{column} < DATE_ADD(%s, INTERVAL 1 DAY)")
+            params.append(end)
     if filters:
         sql += " WHERE " + " AND ".join(filters)
     if kind == "people":

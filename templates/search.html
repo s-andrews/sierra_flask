@@ -1,28 +1,65 @@
 {% extends "base.html" %}
 {% import "forms.html" as f with context %}
-{% macro dates() %}
-{{ f.field('from','From month',type='month') }}{{ f.field('to','Through month',type='month') }}
+{% macro dates(samples=false) %}
+{% set values = request.args if request.args.kind == ('samples' if samples else 'runs') else {} %}
+<div class="search-dates">
+{% if samples %}
+{{ f.select('date_type','Date filter',[('submitted','Submitted'),('accepted','Received')],values.get('date_type',''),empty='Any date') }}
+{% endif %}
+{{ f.field('from','From date',values.get('from',''),'date') }}
+{{ f.field('to','To date',values.get('to',''),'date') }}
+</div>
 {% endmacro %}
 {% block content %}
 <h1>Search</h1>
 <p>Use * to match part of a name, folder or email address.</p>
-<details {% if request.args.kind in [undefined,'samples'] %}open{% endif %}><summary>Samples</summary>
-<form><div class="fields">
+<details name="search-sections" {% if request.args.kind in [undefined,'samples'] %}open{% endif %}><summary>Samples</summary>
+<form class="search-form">
 {{ f.field('name','Sample name') }}{{ f.field('sample_id','Sample ID',type='number') }}{{ f.field('lane_id','Lane ID',type='number') }}
 {{ f.select('sample_type','Sample type',types,empty='Any') }}
 {{ f.select('status','Status',[('Active','Active'),('Complete','Complete')],empty='Any') }}
 {{ f.select('user','Owner',users,session.person_id if not session.is_admin else '', 'All accessible users') }}
-{{ f.select('date_type','Date filter',[('submitted','Submitted'),('accepted','Received')],empty='Any date') }}{{ dates() }}
-</div><button name="kind" value="samples">Search samples</button></form></details>
+{{ dates(samples=true) }}
+<button name="kind" value="samples">Search samples</button></form></details>
 {% if session.is_admin %}
-<details {% if request.args.kind == 'runs' %}open{% endif %}><summary>Runs</summary>
-<form><div class="fields">
+<details name="search-sections" {% if request.args.kind == 'runs' %}open{% endif %}><summary>Runs</summary>
+<form class="search-form">
 {{ f.field('name','Run folder') }}{{ f.field('flowcell_id','Flowcell ID',type='number') }}{{ f.field('run_id','Run ID',type='number') }}
-{{ f.select('run_type','Run type',runs,empty='Any') }}{{ dates() }}
-</div><button name="kind" value="runs">Search runs</button></form></details>
-<details {% if request.args.kind == 'people' %}open{% endif %}><summary>People</summary>
-<form><div class="fields">{{ f.field('first_name','First name') }}{{ f.field('last_name','Last name') }}{{ f.field('email','Email') }}</div>
+<label>Run type<select name="run_type">
+<option value="">Any</option>
+{% for label, types in runs.items() %}
+<optgroup label="{{ label }}">
+{% for id, name in types %}
+<option value="{{ id }}"{% if request.args.run_type == id|string %} selected{% endif %}>{{ name }}</option>
+{% endfor %}
+</optgroup>
+{% endfor %}
+</select></label>
+{{ dates() }}
+<button name="kind" value="runs">Search runs</button></form></details>
+<details name="search-sections" {% if request.args.kind == 'people' %}open{% endif %}><summary>People</summary>
+<form class="search-form">{{ f.field('first_name','First name') }}{{ f.field('last_name','Last name') }}{{ f.field('email','Email') }}
 <button name="kind" value="people">Search people</button></form></details>
 {% endif %}
-{% if headers %}<h2>Results ({{ results|length }})</h2>{{ f.table(headers,results,link,lane_column=6 if request.args.kind == 'samples' else none) }}{% endif %}
+{% if headers %}
+<h2>Results ({{ results|length }})</h2>
+{% if request.args.kind == 'samples' %}
+{{ f.table(headers, results, lane_column=6, lane_buttons=true, id_buttons={0: ('Sample', link)}) }}
+{% elif request.args.kind == 'runs' %}
+{{ f.table(headers, results, id_buttons={3: ('Flowcell', link)}) }}
+{% else %}
+{{ f.table(headers, results, id_buttons={0: ('Person', link)}) }}
+{% endif %}
+{% endif %}
+<script>
+const dateFilter = document.querySelector('select[name="date_type"]');
+function updateSampleDates() {
+    for (const field of dateFilter.form.querySelectorAll('input[type="date"]')) {
+        field.disabled = dateFilter.value === '';
+    }
+}
+dateFilter.addEventListener('change', updateSampleDates);
+window.addEventListener('pageshow', updateSampleDates);
+updateSampleDates();
+</script>
 {% endblock %}

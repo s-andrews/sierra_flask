@@ -574,3 +574,27 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(one("SELECT name FROM barcode WHERE sample_id=%s", key), ("Barcode-2",))
         self.assertEqual(self.client.post("/add_barcode", data=dict(csrf="test", sample_id=other,
                                                                    first="CC", second="GG")).status_code, 400)
+
+    def test_search_dates_and_run_types(self):
+        with app.app_context():
+            kind = write("INSERT INTO run_type (name,lanes,retired) VALUES ('Past type',1,1)")
+            machine = write("INSERT INTO instrument (description) VALUES ('Search test')")
+            cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (%s,1)", kind)
+            run = write("""INSERT INTO run (flowcell_id,instrument_id,date,run_folder_name)
+                        VALUES (%s,%s,'2026-12-14 23:59:59','DateTestFolder')""", cell, machine)
+            write("UPDATE flowcell SET run_id=%s WHERE id=%s", run, cell)
+            sample = write("""INSERT INTO sample (person_id,users_sample_name,submitted_date)
+                           VALUES (2,'DateTestSample','2026-12-14 23:59:59')""")
+        page = self.client.get("/search").data
+        self.assertEqual(page.count(b'type="date"'), 4)
+        active, retired = re.findall(rb'<optgroup label="[^"]+">(.*?)</optgroup>', page, re.S)
+        self.assertIn(b'>Test</option>', active)
+        self.assertIn(b'>Past type</option>', retired)
+        for query, label in [(f"kind=runs&run_type={kind}", b"DateTestFolder"),
+                             (f"kind=samples&sample_id={sample}&date_type=submitted", b"DateTestSample")]:
+            url = "/search?" + query
+            for dates in ("&from=&to=", "&from=2026-12-14", "&to=2026-12-14", "&from=2026-12-14&to=2026-12-14"):
+                self.assertIn(label, self.client.get(url + dates).data)
+            for dates in ("&from=2026-12-15", "&to=2026-12-13"):
+                self.assertNotIn(label, self.client.get(url + dates).data)
+            self.assertEqual(self.client.get(url + "&from=2026-12-15&to=2026-12-14").status_code, 400)

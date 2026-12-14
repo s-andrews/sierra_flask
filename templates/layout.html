@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Flowcell {{ serial }}</h1><p>{{ title }}</p>
 {% if run or run_id %}
-{{ f.table(['Lane','Lane ID','Sample ID','Sample'],occupied,lane_column=1) }}
+{{ f.table(['Lane','Lane ID','Sample ID','Sample'],occupied,lane_column=1,lane_buttons=true) }}
 {% else %}
 <table>
 <thead><tr><th>Lane</th><th>Lane ID</th><th>Sample ID</th><th>Sample</th><th>Remove Sample</th></tr></thead>

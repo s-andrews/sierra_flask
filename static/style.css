@@ -74,3 +74,14 @@ summary { cursor:pointer; font-weight:bold }
 .barcode-entry .fields { align-items:flex-end; gap:.75rem }
 .barcode-entry input { box-sizing:border-box; margin-bottom:0; max-width:100% }
 .barcode-entry label { min-width:0 }
+
+.search-form { max-width:36rem; margin-top:1rem }
+.search-form label { display:block; min-width:0 }
+.search-form :is(input,select,button) { box-sizing:border-box; width:100%; min-width:0 }
+.search-dates { display:flex; align-items:flex-end; gap:.75rem }
+.search-dates label { flex:1 }
+.search-dates :is(input,select) { height:2.6rem; padding-inline:.4rem }
+@media (max-width:800px) {
+  .search-dates { gap:.3rem; font-size:.875rem }
+  .search-dates :is(input,select) { padding-inline:.15rem }
+}
