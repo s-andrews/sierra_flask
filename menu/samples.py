@@ -7,7 +7,6 @@ from flask import abort, current_app, flash, redirect, render_template, request,
 from werkzeug.exceptions import BadRequest
 
 from . import menu, one, required, rows, settings, write
-from .search import owners
 
 
 def budgets():
@@ -116,9 +115,11 @@ def edit_sample():
     runs = options("run_type", sample.get("run_type_id") if editing else None)
     types = options("sample_type", sample.get("sample_type_id") if editing else None)
     adapters = options("adapter", sample.get("adapter_id") if editing else None)
-    databases = {key: f"{species} {assembly or ''}" for key, species, assembly in
-                 rows("SELECT id,species,assembly FROM search_database ORDER BY species,assembly DESC")}
-    users = dict(owners()) if session["is_admin"] else {}
+    databases = rows("SELECT id,species,assembly FROM search_database ORDER BY species,assembly DESC")
+    users = {}
+    if session["is_admin"]:
+        people = rows("SELECT id,first_name,last_name,email FROM person ORDER BY first_name,last_name,email")
+        users = {person_id: f"{first} {last} ({email})" for person_id, first, last, email in people}
     codes = budgets()
     if editing and sample["budget_code"]:
         code = sample["budget_code"]
@@ -127,8 +128,11 @@ def edit_sample():
         requested = sample.get("lanes_required") or 1
         if not editing and sample.get("run_qc_lane"):
             requested = max(1, requested - 1)
+        by_species = {}
+        for db_id, species, assembly in databases:
+            by_species.setdefault(species or "Unknown species", []).append((db_id, assembly))
         return render_template("sample.html", requested=requested, sample=sample, runs=runs, types=types, adapters=adapters,
-                               databases=databases, users=users, codes=codes, editing=editing, assigned=assigned)
+                               databases=by_species, users=users, codes=codes, editing=editing, assigned=assigned)
     name = required("name")
     if len(name) > 50:
         raise BadRequest("Sample names can contain at most 50 characters.")
@@ -147,7 +151,7 @@ def edit_sample():
     run = sample["run_type_id"] if assigned else choice("type", runs)
     sample_type = choice("sample_type", types, True)
     adapter = choice("adapter", adapters, True)
-    mapping = choice("database", databases, True)
+    mapping = choice("database", {row[0] for row in databases}, True)
     barcodes = barcode_sheet(request.files.get("barcode_file"))
     if editing:
         sample_id = key

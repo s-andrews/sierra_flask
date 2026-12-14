@@ -15,7 +15,16 @@
 <p>Run type · {{ runs.get(sample.run_type_id, 'Unknown') }} (locked after lane assignment)</p>
 {% else %}{{ f.select('type','Run type',runs.items(),sample.run_type_id) }}{% endif %}
 {{ f.select('adapter','Adapter',adapters.items(),sample.adapter_id,'Unknown') }}
-{{ f.select('database','Search database',databases.items(),sample.search_database_id,'No mapping') }}
+<label>Search database<select name="database">
+<option value="">No mapping</option>
+{% for species, assemblies in databases.items() %}
+<optgroup label="{{ species }}">
+{% for id, assembly in assemblies %}
+<option value="{{ id }}"{% if sample.search_database_id == id %} selected{% endif %}>{{ species }}{% if assembly %} · {{ assembly }}{% endif %}</option>
+{% endfor %}
+</optgroup>
+{% endfor %}
+</select></label>
 {{ f.field('barcode_file','Replace existing barcodes (optional tab-separated sheet)' if editing else 'Barcode sheet (tab-separated)',type='file') }}
 <label>Note<textarea name="note"></textarea></label>
 <button>{{ 'Save changes' if editing else 'Register sample' }}</button></form>
