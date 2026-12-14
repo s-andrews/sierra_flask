@@ -3,8 +3,8 @@
 {% block content %}
 <h1>Lane {{ key }}</h1>
 <table>
-<tr><th>Sample</th><td><a href="{{ url_for('menu.view_sample',sample_id=lane.sample_id,authkey=authkey) }}">{{ lane.sample_id }}</a> · {{ lane.users_sample_name }}</td></tr>
-{% if session.is_admin %}<tr><th>Flowcell ID</th><td><a href="/new_flowcell?flowcell_id={{ lane.flowcell_id }}">{{ lane.flowcell_id }}</a></td></tr>{% endif %}
+<tr><th>Sample</th><td><a class="id-button" href="{{ url_for('menu.view_sample',sample_id=lane.sample_id,authkey=authkey) }}">Sample {{ lane.sample_id }}</a> · {{ lane.users_sample_name }}</td></tr>
+{% if session.is_admin %}<tr><th>Flowcell ID</th><td><a class="id-button" href="/new_flowcell?flowcell_id={{ lane.flowcell_id }}">Flowcell {{ lane.flowcell_id }}</a></td></tr>{% endif %}
 <tr><th>Flowcell lane</th><td>{{ lane.lane_number }}</td></tr>
 <tr><th>Run folder</th><td>{{ lane.run_folder_name }}</td></tr>
 <tr><th>Run type</th><td>{{ lane.run_type }}</td></tr>

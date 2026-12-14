@@ -24,7 +24,7 @@
 {% set received, individual, final = row[-3:] %}
 {% set status = 'final-qc' if final else 'individual-qc' if individual else 'received' if received else 'not-received' %}
 <tr id="sample-{{ row[0] }}" class="queue-{{ status }}">
-<td><a href="{{ url_for('menu.view_sample', sample_id=row[0]) }}">{{ row[0] }}</a></td>
+<td><a class="id-button" href="{{ url_for('menu.view_sample', sample_id=row[0]) }}">Sample {{ row[0] }}</a></td>
 {% for cell in row[1:-3] %}<td>{{ cell if cell != none else '—' }}</td>{% endfor %}
 {{ stage(row[0], received, true, 'receive_sample', 'Receive sample') }}
 {{ stage(row[0], individual, received, 'pass_individual_qc_sample', 'Pass Individual QC') }}

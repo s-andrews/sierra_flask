@@ -11,11 +11,11 @@
 {% for id,text in choices %}<option value="{{ id }}" {% if selected|string == id|string %}selected{% endif %}>{{ text }}</option>{% endfor %}
 </select></label>
 {% endmacro %}
-{% macro table(headers,rows,link='',lane_column=none) %}
+{% macro table(headers,rows,link='',lane_column=none,lane_buttons=false) %}
 <table><thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
 <tbody>{% for row in rows %}<tr>{% for cell in row %}<td>
 {% if loop.index0 == lane_column and cell %}
-{% for lane_id in (cell|string).split(',') %}<a href="{{ url_for('menu.view_lane',lane_id=lane_id,authkey=request.args.get('authkey') if request.endpoint == 'menu.view_sample' else none) }}">{{ lane_id }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+{% for lane_id in (cell|string).split(',') %}<a{% if lane_buttons %} class="id-button"{% endif %} href="{{ url_for('menu.view_lane',lane_id=lane_id,authkey=request.args.get('authkey') if request.endpoint == 'menu.view_sample' else none) }}">{% if lane_buttons %}Lane {% endif %}{{ lane_id }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
 {% elif link and loop.first %}<a href="{{ link }}{{ cell }}">{{ cell }}</a>{% else %}{{ cell if cell != none else '—' }}{% endif %}
 </td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ headers|length }}">No records found</td></tr>{% endfor %}</tbody></table>
 {% endmacro %}
