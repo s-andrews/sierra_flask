@@ -12,7 +12,9 @@ th,td { padding:.6rem; border-bottom:1px solid #ccdbe3 }
 [role=alert] { color:#972323 }
 @media(max-width:650px) { body { display:block } header,main,nav { padding:1rem } }
 body { grid-template-columns:14rem minmax(0,1fr) }
-nav a { display:block; padding:.45rem 0 }
+h1 { padding:.4rem 1rem; overflow-wrap:anywhere }
+nav a { display:block; margin-inline:-.75rem; padding:.5rem .75rem; font-weight:700; color:inherit; text-decoration:none }
+h1, nav a:hover, nav a:focus-visible { background:#19344a; color:white }
 nav h3 { margin-bottom:.25rem }
 select,textarea { display:block; font:inherit; max-width:100%; margin:.25rem 0 1rem; padding:.45rem; border:1px solid #879faf; border-radius:.3rem }
 textarea { width:min(36rem,90%); min-height:7rem }
