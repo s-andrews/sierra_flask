@@ -6,7 +6,7 @@ A port of the original sierra LIMS to flask
 The signed-in menu covers sample registration, sample summaries, account details,
 sharing, search and queue visibility. Administrators can create users, email user
 groups, register flowcells, assign lanes, create runs, edit configuration and run reports.
-The sample details page is read-only. Click a lane ID on the dashboard,
+Sample owners and administrators can edit sample details and add notes with optional attachments. Click a lane ID on the dashboard,
 sample, search or flowcell page to view its files.
 
 From the project root, run the following commands using the existing virtual
@@ -40,6 +40,14 @@ SMTP_PASSWORD before sending mail. Set FLASK_BASE_URL to the externally
 reachable Flask URL for password setup links. It defaults to
 http://127.0.0.1:5000. Users created by an administrator can choose
 “Set or reset your password” on the login page and confirm via email.
+
+## Sample attachments
+
+Set `FILES_DIR` to a private writable directory outside the static directory.
+Relative paths resolve from the application root. The local example uses
+`instance/sierra_files`. Each sample has a `Sample<ID>` subdirectory, matching
+the Perl layout. Existing attachments require access to the original files.
+Readers with sample access can download attachments through the sample page.
 
 ## Lane results
 

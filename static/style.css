@@ -28,7 +28,7 @@ summary { cursor:pointer; font-weight:bold }
 [role=status] { background:#e1f6ef; padding:1rem }
 .fields { display:flex; flex-wrap:wrap; gap:0 1.5rem }
 .fields input { width:auto; max-width:90% }
-.lane-details { width:auto; overflow-wrap:anywhere }
+.lane-details, .sample-details { width:auto; overflow-wrap:anywhere }
 .results { table-layout:fixed; overflow-wrap:anywhere }
 .results th:first-child { width:50% }
 .results th:nth-child(2) { width:6rem }
@@ -67,3 +67,5 @@ summary { cursor:pointer; font-weight:bold }
   border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(-45deg);
 }
 .file-group[open] summary::after { transform:rotate(45deg) }
+
+.note-text { white-space:pre-wrap; overflow-wrap:anywhere }

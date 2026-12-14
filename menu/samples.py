@@ -1,7 +1,8 @@
 import re
+import time
 from pathlib import Path
 
-from flask import abort, current_app, flash, redirect, render_template, request, session
+from flask import abort, current_app, flash, redirect, render_template, request, send_file, session
 from werkzeug.exceptions import BadRequest
 
 from . import menu, one, required, rows, settings, write
@@ -82,10 +83,10 @@ def sample_record(key, edit=False):
     return record
 
 
-def options(table):
+def options(table, current=None):
     return {key: ("[Retired] " if retired else "") + name
             for key, name, retired in rows(f"SELECT id,name,retired FROM {table} ORDER BY retired,name")
-            if not retired or session["is_admin"]}
+            if not retired or session["is_admin"] or key == current}
 
 
 def choice(key, choices, optional=False):
@@ -100,49 +101,74 @@ def choice(key, choices, optional=False):
 
 @menu.route("/edit_sample", methods=["GET", "POST"])
 def edit_sample():
-    previous = request.args.get("last_sample_id", type=int)
-    sample = sample_record(previous, edit=True) if previous else {}
-    runs = options("run_type")
-    types = options("sample_type")
-    adapters = options("adapter")
+    editing = "sample_id" in request.args
+    key = request.args.get("sample_id" if editing else "last_sample_id", type=int)
+    if editing and not key:
+        abort(400)
+    sample = sample_record(key, edit=True) if key else {}
+    assigned = one("SELECT count(*) FROM lane WHERE sample_id=%s", key)[0] if editing else 0
+    runs = options("run_type", sample.get("run_type_id") if editing else None)
+    types = options("sample_type", sample.get("sample_type_id") if editing else None)
+    adapters = options("adapter", sample.get("adapter_id") if editing else None)
     databases = {key: f"{species} {assembly or ''}" for key, species, assembly in
                  rows("SELECT id,species,assembly FROM search_database ORDER BY species,assembly DESC")}
     users = dict(owners()) if session["is_admin"] else {}
     codes = budgets()
+    if editing and sample["budget_code"]:
+        code = sample["budget_code"]
+        codes.setdefault(code, f"{code} (existing code)")
     if request.method == "GET":
-        return render_template("sample.html", sample=sample, runs=runs, types=types, adapters=adapters,
-                               databases=databases, users=users, codes=codes)
+        requested = sample.get("lanes_required") or 1
+        if not editing and sample.get("run_qc_lane"):
+            requested = max(1, requested - 1)
+        return render_template("sample.html", requested=requested, sample=sample, runs=runs, types=types, adapters=adapters,
+                               databases=databases, users=users, codes=codes, editing=editing, assigned=assigned)
     name = required("name")
     if len(name) > 50:
         raise BadRequest("Sample names can contain at most 50 characters.")
     owner = session["person_id"]
-    lanes = 1
+    lanes = sample["lanes_required"] if editing else 1
     if session["is_admin"]:
         owner = choice("user", users)
         lanes = request.form.get("lanes_required", type=int)
         if lanes is None or not 1 <= lanes <= 20:
             raise BadRequest("Enter between 1 and 20 lanes.")
-    budget = request.form.get("budget", "")
+    if editing and (lanes or 0) < assigned:
+        raise BadRequest("The requested lane count cannot be less than the number already assigned.")
+    budget = request.form.get("budget", sample.get("budget_code") if editing else "")
     if budget and budget not in codes:
         raise BadRequest("Invalid budget code.")
-    run = choice("type", runs)
+    run = sample["run_type_id"] if assigned else choice("type", runs)
     sample_type = choice("sample_type", types, True)
     adapter = choice("adapter", adapters, True)
     mapping = choice("database", databases, True)
     barcodes = barcode_sheet(request.files.get("barcode_file"))
-    sample_id = write("""INSERT INTO sample (person_id,users_sample_name,is_hidden,sample_type_id,
-                       lanes_required,adapter_id,budget_code,search_database_id,is_complete,run_qc_lane,
-                       submitted_date,run_type_id) VALUES (%s,%s,0,%s,%s,%s,%s,%s,0,0,NOW(),%s)""",
-                      owner, name, sample_type, lanes, adapter, budget, mapping, run)
+    if editing:
+        sample_id = key
+        complete = sample["is_complete"] if lanes == sample["lanes_required"] else int(lanes == assigned)
+        write("""UPDATE sample SET person_id=%s,users_sample_name=%s,sample_type_id=%s,
+                 lanes_required=%s,adapter_id=%s,budget_code=%s,search_database_id=%s,
+                 run_type_id=%s,is_complete=%s WHERE id=%s""",
+              owner, name, sample_type, lanes, adapter, budget, mapping, run, complete, sample_id)
+        if barcodes:
+            write("DELETE FROM barcode WHERE sample_id=%s", sample_id)
+    else:
+        sample_id = write("""INSERT INTO sample (person_id,users_sample_name,is_hidden,sample_type_id,
+                           lanes_required,adapter_id,budget_code,search_database_id,is_complete,run_qc_lane,
+                           submitted_date,run_type_id) VALUES (%s,%s,0,%s,%s,%s,%s,%s,0,0,NOW(),%s)""",
+                          owner, name, sample_type, lanes, adapter, budget, mapping, run)
     for first, second, label in barcodes:
         write("""INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode,name)
                  VALUES (%s,%s,%s,%s)""", sample_id, first, second, label)
     notes = [request.form.get("note", "").strip()]
-    if owner != session["person_id"]:
+    if not editing and owner != session["person_id"]:
         notes.insert(0, f"Sample created by Admin {session['first_name']} {session['last_name']}")
     for note in filter(None, notes):
         write("INSERT INTO sample_note (sample_id,person_id,date,note) VALUES (%s,%s,NOW(),%s)",
               sample_id, session["person_id"], note)
+    if editing:
+        flash(f"Sample {sample_id} updated.")
+        return redirect(f"/view_sample?sample_id={sample_id}")
     flash(f"Sample {sample_id} registered.")
     return redirect(f"/edit_sample?last_sample_id={sample_id}")
 
@@ -151,12 +177,97 @@ def edit_sample():
 def view_sample():
     key = request.args.get("sample_id", type=int)
     sample = sample_record(key)
-    details = rows("""SELECT concat_ws(' ',p.first_name,p.last_name),t.name,r.name,a.name,s.lanes_required,
-                    DATE_FORMAT(s.submitted_date,'%%e %%b %%Y'),DATE_FORMAT(s.received_date,'%%e %%b %%Y'),
-                    DATE_FORMAT(s.passed_qc_date,'%%e %%b %%Y')
-                    FROM sample s JOIN person p ON p.id=s.person_id LEFT JOIN sample_type t ON t.id=s.sample_type_id
-                    LEFT JOIN run_type r ON r.id=s.run_type_id LEFT JOIN adapter a ON a.id=s.adapter_id WHERE s.id=%s""", (key,))
-    notes = rows("SELECT DATE_FORMAT(date,'%%e %%b %%Y'),note FROM sample_note WHERE sample_id=%s ORDER BY date", (key,))
+    details = rows("""SELECT concat_ws(' ',p.first_name,p.last_name) AS owner,t.name AS sample_type,
+                    r.name AS run_type,a.name AS adapter,db.species,db.assembly,
+                    DATE_FORMAT(s.submitted_date,'%%e %%b %%Y') AS submitted,
+                    DATE_FORMAT(s.received_date,'%%e %%b %%Y') AS received,
+                    DATE_FORMAT(s.passed_qc_date,'%%e %%b %%Y') AS passed
+                    FROM sample s LEFT JOIN person p ON p.id=s.person_id
+                    LEFT JOIN sample_type t ON t.id=s.sample_type_id
+                    LEFT JOIN run_type r ON r.id=s.run_type_id LEFT JOIN adapter a ON a.id=s.adapter_id
+                    LEFT JOIN search_database db ON db.id=s.search_database_id WHERE s.id=%s""",
+                   (key,), named=True)[0]
+    status = "Completed" if sample["is_complete"] else "In progress" if sample["received_date"] else "Not received"
+    notes = rows("""SELECT n.id,DATE_FORMAT(n.date,'%%e %%b %%Y') AS created,
+                  concat_ws(' ',p.first_name,p.last_name) AS author,n.note,n.filename
+                  FROM sample_note n LEFT JOIN person p ON p.id=n.person_id
+                  WHERE n.sample_id=%s ORDER BY n.date,n.id""", (key,), named=True)
+    for note in notes:
+        if note["filename"]:
+            note["display_name"] = original_name(note["filename"])
+            note["available"] = attachment_path(key, note["filename"]) is not None
     codes = rows("SELECT name,5_prime_barcode,3_prime_barcode FROM barcode WHERE sample_id=%s", (key,))
-    lanes = rows("SELECT id,flowcell_id,lane_number FROM lane WHERE sample_id=%s", (key,))
-    return render_template("view_sample.html", sample=sample, details=details, notes=notes, codes=codes, lanes=lanes)
+    lanes = rows("""SELECT lane.id,lane.flowcell_id,lane.lane_number FROM lane
+                  JOIN run ON run.flowcell_id=lane.flowcell_id WHERE lane.sample_id=%s
+                  ORDER BY run.date,lane.lane_number""", (key,))
+    can_edit = session.get("person_id") and (session.get("is_admin") or sample["person_id"] == session["person_id"])
+    return render_template("view_sample.html", sample=sample, details=details, notes=notes, codes=codes,
+                           lanes=lanes, status=status, can_edit=can_edit)
+
+
+def original_name(filename):
+    return re.sub(r"^\d+_", "", filename)
+
+
+def attachment_folder(key):
+    root = Path(settings.get("FILES_DIR") or "instance/sierra_files").expanduser()
+    folder = Path(current_app.root_path) / root / f"Sample{key}"
+    if folder.is_symlink():
+        abort(403)
+    return folder
+
+
+def attachment_path(key, filename):
+    if not re.fullmatch(r"[\w. -]+", filename):
+        return None
+    path = attachment_folder(key) / filename
+    return path if not path.is_symlink() and path.is_file() else None
+
+
+@menu.post("/add_note")
+def add_note():
+    key = request.form.get("sample_id", type=int)
+    sample_record(key, edit=True)
+    text = required("note")
+    if len(text.encode()) > 65535:
+        raise BadRequest("The note is too long.")
+    upload = request.files.get("attachment")
+    filename = None
+    saved = None
+    try:
+        if upload:
+            filename = f"{time.time_ns()}_{upload.filename}"
+            if len(filename.encode()) > 200 or not re.fullmatch(r"[\w. -]+", upload.filename):
+                raise BadRequest("Use a shorter filename containing only letters, numbers, spaces, dots, underscores or dashes.")
+            folder = attachment_folder(key)
+            folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+            path = folder / filename
+            with path.open("xb") as output:
+                saved = path
+                upload.save(output)
+        write("""INSERT INTO sample_note (sample_id,person_id,date,note,filename)
+                 VALUES (%s,%s,NOW(),%s,%s)""", key, session["person_id"], text, filename)
+    except Exception as error:
+        if saved:
+            saved.unlink(missing_ok=True)
+        if isinstance(error, OSError):
+            return render_template("error.html", message="Unable to save the attachment. Check FILES_DIR permissions."), 503
+        raise
+    return redirect(f"/view_sample?sample_id={key}#notes")
+
+
+@menu.get("/show_note_file/<int:note_id>")
+def note_file(note_id):
+    note = one("SELECT sample_id,filename FROM sample_note WHERE id=%s", note_id)
+    if not note or not note[1]:
+        abort(404)
+    key, filename = note
+    sample_record(key)
+    path = attachment_path(key, filename)
+    if path is None:
+        abort(404)
+    response = send_file(path, as_attachment=True, download_name=original_name(filename),
+                         mimetype="application/octet-stream")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response

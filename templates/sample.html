@@ -1,20 +1,23 @@
 {% extends "base.html" %}
 {% import "forms.html" as f with context %}
 {% block content %}
-<h1>Add New Sample</h1>
-{% if sample %}<p><a href="/view_sample?sample_id={{ sample.id }}">View sample {{ sample.id }}</a> or enter another sample below.</p>{% endif %}
+<h1>{% if editing %}Edit sample {{ sample.id }}{% else %}Add New Sample{% endif %}</h1>
+{% if sample and not editing %}<p><a href="/view_sample?sample_id={{ sample.id }}">View sample {{ sample.id }}</a> or enter another sample below.</p>{% endif %}
 <form class="sample-form" method="post" enctype="multipart/form-data">{{ f.token() }}
-{{ f.field('name','Sample name',required=true) }}
+{{ f.field('name','Sample name',sample.users_sample_name if editing else '',required=true) }}
 {{ f.select('sample_type','Sample type',types.items(),sample.sample_type_id,'Unknown') }}
 {% if session.is_admin %}
 {{ f.select('user','Owner',users.items(),sample.person_id or session.person_id) }}
-{{ f.field('lanes_required','Lanes required',sample.lanes_required - (sample.run_qc_lane or 0) if sample else 1,'number',true) }}
+{{ f.field('lanes_required','Lanes required',requested,'number',true) }}
 {% endif %}
-{% if codes %}{{ f.select('budget','Budget code',codes.items(),sample.budget_code,'No code' if session.is_admin else none) }}{% endif %}
-{{ f.select('type','Run type',runs.items(),sample.run_type_id) }}
+{% if codes %}{{ f.select('budget','Budget code',codes.items(),sample.budget_code,'No code' if session.is_admin or (editing and not sample.budget_code) else none) }}{% endif %}
+{% if assigned %}
+<p>Run type · {{ runs.get(sample.run_type_id, 'Unknown') }} (locked after lane assignment)</p>
+{% else %}{{ f.select('type','Run type',runs.items(),sample.run_type_id) }}{% endif %}
 {{ f.select('adapter','Adapter',adapters.items(),sample.adapter_id,'Unknown') }}
 {{ f.select('database','Search database',databases.items(),sample.search_database_id,'No mapping') }}
-{{ f.field('barcode_file','Barcode sheet (tab-separated)',type='file') }}
+{{ f.field('barcode_file','Replace existing barcodes (optional tab-separated sheet)' if editing else 'Barcode sheet (tab-separated)',type='file') }}
 <label>Note<textarea name="note"></textarea></label>
-<button>Register sample</button></form>
+<button>{{ 'Save changes' if editing else 'Register sample' }}</button></form>
+{% if editing %}<p><a href="{{ url_for('menu.view_sample', sample_id=sample.id) }}">Cancel</a></p>{% endif %}
 {% endblock %}

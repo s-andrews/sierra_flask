@@ -163,7 +163,10 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b"15 Dec 2026", page)
         self.assertNotIn(b"10:15:00", page)
         self.assertNotIn(b"11:30:00", page)
-        self.assertIn(b'<details class="file-group">', page)
+        section = re.search(rb'<details [^>]*id="barcodes"[^>]*>', page)
+        self.assertIsNotNone(section)
+        self.assertIn(b'class="file-group"', section[0])
+        self.assertNotIn(b" open", section[0])
         self.assertIn(b"<summary><h3>Barcodes (1)</h3></summary>", page)
         self.assertIn(b"ACGT", page)
         self.assertIn(b"Example", self.client.get("/search?kind=samples&name=Ex*").data)
@@ -465,3 +468,69 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(html.count(f'<option value="{kind}"'), 1)
         self.assertIn("Waiting (1 pending lane) [Retired]", groups[0][1])
         self.submit("/new_flowcell", serial="RetiredCell", run_type=retired)
+
+    def test_sample_details_edit_and_notes(self):
+        with app.app_context():
+            mapping = write("INSERT INTO search_database (species,assembly) VALUES ('Demo','Build 1')")
+            key = write("""INSERT INTO sample (person_id,users_sample_name,run_type_id,lanes_required,
+                        search_database_id,submitted_date,budget_code) VALUES (2,'Original',1,2,%s,NOW(),'Old')""", mapping)
+            write("INSERT INTO barcode (sample_id,name) VALUES (%s,'Keep me')", key)
+            write("INSERT INTO sample_auth_key (sample_id,authkey) VALUES (%s,'ReadOnly')", key)
+        view = f"/view_sample?sample_id={key}"
+        edit = f"/edit_sample?sample_id={key}"
+        self.sign_in(2)
+        page = self.client.get(view).get_data(as_text=True)
+        self.assertIn("<th>Lanes</th><td>0/2</td>", page)
+        self.assertIn("Not received", page)
+        self.assertIn("Demo · Build 1", page)
+        self.assertIn(edit, page)
+        form = self.client.get(edit).data
+        self.assertIn(b'value="Original"', form)
+        self.assertIn(b'value="Old" selected', form)
+        self.assertEqual(self.submit(edit, name="Updated", type=1, database=mapping, user=1, lanes_required=5), view)
+        with app.app_context():
+            self.assertEqual(one("""SELECT users_sample_name,person_id,lanes_required,budget_code
+                                 FROM sample WHERE id=%s""", key), ("Updated", 2, 2, "Old"))
+            write("UPDATE sample SET received_date=NOW() WHERE id=%s", key)
+            cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (1,2)")
+            write("INSERT INTO lane (sample_id,flowcell_id,lane_number) VALUES (%s,%s,1)", key, cell)
+        page = self.client.get(view).data
+        self.assertIn(b"Keep me", page)
+        self.assertIn(b"In progress", page)
+        self.assertIn(b"0/2", page)
+        self.assertNotIn(b'name="type"', self.client.get(edit).data)
+        with app.app_context():
+            write("INSERT INTO run (flowcell_id,date) VALUES (%s,NOW())", cell)
+        self.assertIn(b"1/2", self.client.get(view).data)
+        with tempfile.TemporaryDirectory() as root, patch.dict(settings, FILES_DIR=root):
+            self.assertEqual(self.client.post("/add_note", data=dict(csrf="test", sample_id=key, note="bad",
+                             attachment=(io.BytesIO(b"x"), "../bad"))).status_code, 400)
+            self.submit("/add_note", sample_id=key, note="Owner note",
+                        attachment=(io.BytesIO(b"attachment bytes"), "Test file.txt"))
+            page = self.client.get(view).data
+            self.assertIn(b"Owner note", page)
+            self.assertIn(b"Test file.txt", page)
+            link = re.search(rb'/show_note_file/\d+', page)[0].decode()
+            with self.client.get(link) as response:
+                self.assertEqual(response.data, b"attachment bytes")
+                self.assertIn("Test file.txt", response.headers["Content-Disposition"])
+            guest = app.test_client()
+            page = guest.get(view + "&authkey=ReadOnly").data
+            self.assertNotIn(b"Edit sample", page)
+            self.assertNotIn(b"Add note", page)
+            self.assertEqual(guest.get(link + "?authkey=invalid").status_code, 403)
+            with guest.get(link + "?authkey=ReadOnly") as response:
+                self.assertEqual(response.data, b"attachment bytes")
+            self.sign_in(1)
+            self.submit(edit, name="Admin edit", user=2, lanes_required=1, database=mapping)
+            self.submit("/add_note", sample_id=key, note="Admin note")
+            page = self.client.get(view).data
+            self.assertIn(b"Admin note", page)
+            self.assertIn(b"Completed", page)
+            with app.app_context():
+                reader = write("INSERT INTO person (email,is_admin) VALUES ('reader@example.org',0)")
+                write("INSERT INTO person_permission (owner_person_id,permission_person_id) VALUES (2,%s)", reader)
+            self.sign_in(reader)
+            self.assertNotIn(b"Edit sample", self.client.get(view).data)
+            self.assertEqual(self.client.get(edit).status_code, 403)
+            self.assertEqual(self.client.post("/add_note", data=dict(csrf="test", sample_id=key, note="denied")).status_code, 403)

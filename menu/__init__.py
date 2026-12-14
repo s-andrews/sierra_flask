@@ -59,7 +59,7 @@ def authorize():
             abort(403)
     if request.endpoint in ("menu.password_reset", "menu.activate"):
         return
-    if (request.endpoint in ("menu.view_lane", "menu.download", "menu.view_sample")
+    if (request.endpoint in ("menu.view_lane", "menu.download", "menu.view_sample", "menu.note_file")
             and request.args.get("authkey") and not session.get("person_id")):
         # These handlers check the sample-specific key before returning data.
         return

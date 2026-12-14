@@ -1,12 +1,44 @@
 {% extends "base.html" %}
-{% import "forms.html" as f %}
+{% import "forms.html" as f with context %}
 {% block content %}
 <h1>Sample {{ sample.id }} · {{ sample.users_sample_name }}</h1>
-{{ f.table(['Owner','Sample type','Run type','Adapter','Requested lanes','Submitted','Received','Passed QC'], details) }}
+<table class="sample-details">
+<tr><th>Owner</th><td>{{ details.owner }}</td></tr>
+<tr><th>Sample status</th><td>{{ status }}</td></tr>
+<tr><th>Sample type</th><td>{{ details.sample_type or 'Unknown' }}</td></tr>
+<tr><th>Run type</th><td>{{ details.run_type or '—' }}</td></tr>
+<tr><th>Adapter</th><td>{{ details.adapter or 'Unknown' }}</td></tr>
+<tr><th>Search database</th><td>{{ [details.species, details.assembly]|select|join(' · ') or 'No mapping' }}</td></tr>
+<tr><th>Lanes</th><td>{{ lanes|length }}/{{ sample.lanes_required }}</td></tr>
+<tr><th>Submitted</th><td>{{ details.submitted or '—' }}</td></tr>
+<tr><th>Received</th><td>{{ details.received or '—' }}</td></tr>
+<tr><th>Passed QC</th><td>{{ details.passed or '—' }}</td></tr>
+</table>
+{% if can_edit %}
+<p><a class="id-button" href="{{ url_for('menu.edit_sample', sample_id=sample.id) }}">Edit sample</a></p>
+{% endif %}
 <h2>Lanes</h2>{{ f.table(['ID','Flowcell ID','Lane number'],lanes,lane_column=0,lane_buttons=true) }}
 <details class="file-group" id="barcodes">
 <summary><h3>Barcodes ({{ codes|length }})</h3></summary>
 {{ f.table(['Name','First','Second'],codes) }}
 </details>
-<h2>Notes</h2>{{ f.table(['Date','Note'],notes) }}
+<h2 id="notes">Notes</h2>
+<table>
+<thead><tr><th>Date</th><th>Author</th><th>Note</th><th>Attachment</th></tr></thead>
+<tbody>
+{% for note in notes %}
+<tr><td>{{ note.created }}</td><td>{{ note.author }}</td><td class="note-text">{{ note.note }}</td>
+<td>{% if note.available %}<a href="{{ url_for('menu.note_file', note_id=note.id, authkey=request.args.get('authkey')) }}">{{ note.display_name }}</a>{% elif note.filename %}{{ note.display_name }} (unavailable){% else %}—{% endif %}</td></tr>
+{% else %}<tr><td colspan="4">No notes</td></tr>{% endfor %}
+</tbody></table>
+{% if can_edit %}
+<h3>Add a note</h3>
+<form class="sample-form" method="post" action="{{ url_for('menu.add_note') }}" enctype="multipart/form-data">
+{{ f.token() }}
+<input type="hidden" name="sample_id" value="{{ sample.id }}">
+<label>Note<textarea name="note" required></textarea></label>
+{{ f.field('attachment','Attachment (optional)',type='file') }}
+<button>Add note</button>
+</form>
+{% endif %}
 {% endblock %}
