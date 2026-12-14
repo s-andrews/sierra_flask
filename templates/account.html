@@ -26,14 +26,26 @@
 {{ f.field('password2','Repeat new password',type='password',required=true) }}
 <button name="action" value="password">Change password</button></form>
 {% endif %}
-<h2>Users with access to these samples</h2>
+<h2>Users with read access to my samples</h2>
+<table>
+<thead><tr><th>First name</th><th>Last name</th><th>Email</th><th>Action</th></tr></thead>
+<tbody>
 {% for id,first,last,email in outgoing %}
-<form method="post">{{ f.token() }}{{ first }} {{ last }} ({{ email }})
-<input type="hidden" name="permission" value="{{ id }}"><button name="action" value="revoke">Remove access</button></form>
+<tr>
+<td>{{ first }}</td><td>{{ last }}</td><td>{{ email }}</td>
+<td><form method="post">{{ f.token() }}
+<input type="hidden" name="permission" value="{{ id }}">
+<button name="action" value="revoke">Remove access</button>
+</form></td>
+</tr>
+{% else %}
+<tr><td colspan="4">No records found</td></tr>
 {% endfor %}
+</tbody>
+</table>
 <form method="post">{{ f.token() }}{{ f.field('email','User email',type='email',required=true) }}
 <button name="action" value="grant">Grant access</button></form>
-<h2>Users sharing their samples</h2>
+<h2>Users sharing their samples with me</h2>
 {{ f.table(['First name','Last name','Email'],incoming) }}
 {% endif %}
 {% endblock %}
