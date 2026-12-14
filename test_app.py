@@ -23,7 +23,7 @@ class SierraTests(unittest.TestCase):
         data = dict(email="test@example.org", password="test")
         self.assertEqual(self.client.post("/process_login", data=data).status_code, 302)
         cursor.fetchone.return_value = (0,)
-        self.assertIn(b"Your active samples", self.client.get("/").data)
+        self.assertIn(b"My active samples", self.client.get("/").data)
         self.client.post("/logout")
         self.assertIn(b"Log in to Sierra", self.client.get("/").data)
         cursor.fetchone.return_value = None
