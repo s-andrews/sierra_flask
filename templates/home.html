@@ -23,9 +23,9 @@
 </table>
 <h2>Recent results</h2>
 <table>
-<tr><th>Sample ID</th><th>Lane ID</th><th>Sample</th>{% if session.is_admin %}<th>Owner</th>{% endif %}</tr>
+<tr><th>Sample ID</th><th>Sample</th>{% if session.is_admin %}<th>Owner</th>{% endif %}<th>Lane ID</th></tr>
 {% for row in results %}
-<tr><td><a href="/view_sample?sample_id={{ row[0] }}">{{ row[0] }}</a></td><td><a href="/view_lane?lane_id={{ row[1] }}">{{ row[1] }}</a></td><td>{{ row[2] }}</td>{% if session.is_admin %}<td>{{ row[3] }} {{ row[4] }}</td>{% endif %}</tr>
+<tr><td><a href="/view_sample?sample_id={{ row[0] }}">{{ row[0] }}</a></td><td>{{ row[2] }}</td>{% if session.is_admin %}<td>{{ row[3] }} {{ row[4] }}</td>{% endif %}<td><a href="/view_lane?lane_id={{ row[1] }}">{{ row[1] }}</a></td></tr>
 {% else %}
 <tr><td colspan="{{ 4 if session.is_admin else 3 }}">No recent results</td></tr>
 {% endfor %}

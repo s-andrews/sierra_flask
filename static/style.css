@@ -8,7 +8,9 @@ input,button { font:inherit; border:1px solid #879faf; border-radius:.3rem; padd
 input { display:block; margin:.25rem 0 1rem; width:min(20rem,90%) }
 button { background:#145b82; color:white; cursor:pointer }
 table { width:100%; border-collapse:collapse; text-align:left }
-th,td { padding:.6rem; border-bottom:1px solid #ccdbe3 }
+th,td { padding:.25rem .6rem; border-bottom:1px solid #ccdbe3 }
+td form { margin:0 }
+td button { padding-block:.15rem }
 [role=alert] { color:#972323 }
 @media(max-width:650px) { body { display:block } header,main,nav { padding:1rem } }
 body { grid-template-columns:14rem minmax(0,1fr) }
@@ -27,3 +29,7 @@ summary { cursor:pointer; font-weight:bold }
 .results { table-layout:fixed; overflow-wrap:anywhere }
 .results th:first-child { width:50% }
 .results th:nth-child(2) { width:6rem }
+.results td:first-child, .results td:last-child {
+  font-family:ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size:.875rem;
+}
