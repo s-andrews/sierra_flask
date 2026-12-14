@@ -534,3 +534,43 @@ class MenuTests(unittest.TestCase):
             self.assertNotIn(b"Edit sample", self.client.get(view).data)
             self.assertEqual(self.client.get(edit).status_code, 403)
             self.assertEqual(self.client.post("/add_note", data=dict(csrf="test", sample_id=key, note="denied")).status_code, 403)
+
+    def test_single_barcodes(self):
+        with app.app_context():
+            key = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Barcode test')")
+            other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Other sample')")
+            foreign = write("INSERT INTO barcode (sample_id,name,5_prime_barcode) VALUES (%s,'Other','AA')", other)
+        self.sign_in(2)
+        self.submit("/add_barcode", sample_id=key, first="a a", second="ccc")
+        with app.app_context():
+            row = one("SELECT id,name,5_prime_barcode,3_prime_barcode FROM barcode WHERE sample_id=%s", key)
+            self.assertEqual(row[1:], ("Barcode-1", "AA", "CCC"))
+        for name, first, second in (("Test", "", "CCC"), ("Test", "AA", "CCC"),
+                                    ("Barcode-1", "GG", "CCC"), ("Test", "GG", ""),
+                                    ("Test", "G", "CCC"), ("Test", "GG", "CC")):
+            data = dict(csrf="test", sample_id=key, name=name, first=first, second=second)
+            response = self.client.post("/add_barcode", data=data)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn(b'id="barcodes" open', response.data)
+            self.assertIn(b'role="alert"', response.data)
+        self.submit("/add_barcode", sample_id=key, first="AA", second="GGG")
+        delete = dict(sample_id=key, barcode_id=row[0], csrf="test")
+        self.assertEqual(self.client.post("/remove_barcode", data=delete).status_code, 400)
+        delete["confirmed"] = "yes"
+        self.assertEqual(self.client.post("/remove_barcode", data=dict(delete, barcode_id=foreign)).status_code, 404)
+        with app.app_context():
+            reader = write("INSERT INTO person (email,is_admin) VALUES ('barcode-reader@example.org',0)")
+            write("INSERT INTO person_permission (owner_person_id,permission_person_id) VALUES (2,%s)", reader)
+        self.sign_in(reader)
+        page = self.client.get(f"/view_sample?sample_id={key}").data
+        self.assertIn(b"Barcodes (2)", page)
+        self.assertNotIn(b"/add_barcode", page)
+        self.assertNotIn(b"/remove_barcode", page)
+        for path in ("/add_barcode", "/remove_barcode"):
+            self.assertEqual(self.client.post(path, data=delete).status_code, 403)
+        self.sign_in(1)
+        self.submit("/remove_barcode", **delete)
+        with app.app_context():
+            self.assertEqual(one("SELECT name FROM barcode WHERE sample_id=%s", key), ("Barcode-2",))
+        self.assertEqual(self.client.post("/add_barcode", data=dict(csrf="test", sample_id=other,
+                                                                   first="CC", second="GG")).status_code, 400)

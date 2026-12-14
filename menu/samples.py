@@ -1,5 +1,6 @@
 import re
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from flask import abort, current_app, flash, redirect, render_template, request, send_file, session
@@ -26,15 +27,20 @@ def budgets():
     return codes
 
 
-def barcode_sheet(upload):
-    if not upload:
-        return []
+def barcode_aliases():
     aliases = {}
     path = Path(current_app.root_path) / "conf/barcode_aliases.txt"
     for line in path.read_text().splitlines():
         if line and not line.startswith("#") and "\t" in line:
             key, value = line.split("\t", 1)
             aliases[key] = value.strip()
+    return aliases
+
+
+def barcode_sheet(upload):
+    if not upload:
+        return []
+    aliases = barcode_aliases()
     try:
         lines = upload.read().decode("utf-8-sig").splitlines()
     except UnicodeDecodeError:
@@ -150,16 +156,17 @@ def edit_sample():
                  lanes_required=%s,adapter_id=%s,budget_code=%s,search_database_id=%s,
                  run_type_id=%s,is_complete=%s WHERE id=%s""",
               owner, name, sample_type, lanes, adapter, budget, mapping, run, complete, sample_id)
-        if barcodes:
-            write("DELETE FROM barcode WHERE sample_id=%s", sample_id)
     else:
         sample_id = write("""INSERT INTO sample (person_id,users_sample_name,is_hidden,sample_type_id,
                            lanes_required,adapter_id,budget_code,search_database_id,is_complete,run_qc_lane,
                            submitted_date,run_type_id) VALUES (%s,%s,0,%s,%s,%s,%s,%s,0,0,NOW(),%s)""",
                           owner, name, sample_type, lanes, adapter, budget, mapping, run)
-    for first, second, label in barcodes:
-        write("""INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode,name)
-                 VALUES (%s,%s,%s,%s)""", sample_id, first, second, label)
+    if barcodes:
+        with barcode_lock(sample_id):
+            if editing:
+                write("DELETE FROM barcode WHERE sample_id=%s", sample_id)
+            for first, second, label in barcodes:
+                insert_barcode(sample_id, first, second, label)
     notes = [request.form.get("note", "").strip()]
     if not editing and owner != session["person_id"]:
         notes.insert(0, f"Sample created by Admin {session['first_name']} {session['last_name']}")
@@ -176,6 +183,10 @@ def edit_sample():
 @menu.get("/view_sample")
 def view_sample():
     key = request.args.get("sample_id", type=int)
+    return sample_page(key)
+
+
+def sample_page(key, barcode_error=None):
     sample = sample_record(key)
     details = rows("""SELECT concat_ws(' ',p.first_name,p.last_name) AS owner,t.name AS sample_type,
                     r.name AS run_type,a.name AS adapter,db.species,db.assembly,
@@ -196,13 +207,13 @@ def view_sample():
         if note["filename"]:
             note["display_name"] = original_name(note["filename"])
             note["available"] = attachment_path(key, note["filename"]) is not None
-    codes = rows("SELECT name,5_prime_barcode,3_prime_barcode FROM barcode WHERE sample_id=%s", (key,))
+    codes = rows("SELECT id,name,5_prime_barcode,3_prime_barcode FROM barcode WHERE sample_id=%s ORDER BY id", (key,))
     lanes = rows("""SELECT lane.id,lane.flowcell_id,lane.lane_number FROM lane
                   JOIN run ON run.flowcell_id=lane.flowcell_id WHERE lane.sample_id=%s
                   ORDER BY run.date,lane.lane_number""", (key,))
     can_edit = session.get("person_id") and (session.get("is_admin") or sample["person_id"] == session["person_id"])
     return render_template("view_sample.html", sample=sample, details=details, notes=notes, codes=codes,
-                           lanes=lanes, status=status, can_edit=can_edit)
+                           lanes=lanes, status=status, can_edit=can_edit, barcode_error=barcode_error)
 
 
 def original_name(filename):
@@ -271,3 +282,90 @@ def note_file(note_id):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@contextmanager
+def barcode_lock(key):
+    # The legacy schema has no unique constraint on sample barcode pairs.
+    lock = f"sierra.barcode.{key}"
+    if one("SELECT GET_LOCK(%s,5)", lock) != (1,):
+        abort(409, "Barcodes are being updated. Please try again.")
+    try:
+        yield
+    finally:
+        one("SELECT RELEASE_LOCK(%s)", lock)
+
+
+def insert_barcode(key, first, second, name):
+    write("""INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode,name)
+             VALUES (%s,%s,%s,%s)""", key, first, second, name)
+
+
+def single_barcode(key):
+    aliases = barcode_aliases()
+
+    def sequence(field):
+        value = re.sub(r"\s+", "", request.form.get(field, "")).upper()
+        if value and not re.fullmatch("[GATC:]+", value):
+            value = aliases.get(value, value)
+        if len(value) > 50:
+            raise BadRequest(f"{field.title()} must be at most 50 characters.")
+        if value and not session["is_admin"] and not re.fullmatch("[GATC:]+", value):
+            raise BadRequest(f"Unknown barcode or alias in {field.title()}.")
+        return value
+
+    first, second = sequence("first"), sequence("second")
+    if not first:
+        raise BadRequest("Enter a First barcode.")
+    existing = one("""SELECT 5_prime_barcode,3_prime_barcode FROM barcode
+                      WHERE sample_id=%s ORDER BY id LIMIT 1""", key)
+    if existing:
+        for field, value, previous in zip(("First", "Second"), (first, second), existing):
+            size = len(previous or "")
+            if not size and value:
+                raise BadRequest(f"Leave {field} blank to match the existing barcodes.")
+            if len(value) != size:
+                raise BadRequest(f"{field} must contain {size} characters to match the existing barcodes.")
+    if one("""SELECT id FROM barcode WHERE sample_id=%s AND 5_prime_barcode=%s
+              AND COALESCE(3_prime_barcode,'')=%s""", key, first, second):
+        raise BadRequest("This barcode combination already exists on this sample.")
+
+    name = request.form.get("name", "").strip()
+    if len(name) > 200:
+        raise BadRequest("Barcode names must be at most 200 characters.")
+    if name:
+        if one("SELECT id FROM barcode WHERE sample_id=%s AND name=%s", key, name):
+            raise BadRequest("This barcode name already exists on this sample.")
+    else:
+        names = {label.casefold() for label, in rows("SELECT name FROM barcode WHERE sample_id=%s", (key,)) if label}
+        number = 1
+        while f"barcode-{number}" in names:
+            number += 1
+        name = f"Barcode-{number}"
+    return first, second, name
+
+
+@menu.post("/add_barcode")
+def add_barcode():
+    key = request.form.get("sample_id", type=int)
+    sample_record(key, edit=True)
+    try:
+        with barcode_lock(key):
+            insert_barcode(key, *single_barcode(key))
+    except BadRequest as error:
+        return sample_page(key, error.description), 400
+    return redirect(f"/view_sample?sample_id={key}&show_barcodes=1#barcodes")
+
+
+@menu.post("/remove_barcode")
+def remove_barcode():
+    key = request.form.get("sample_id", type=int)
+    sample_record(key, edit=True)
+    barcode_id = request.form.get("barcode_id", type=int)
+    if not barcode_id or request.form.get("confirmed") != "yes":
+        raise BadRequest("Confirm the barcode deletion first.")
+    with barcode_lock(key):
+        if not one("SELECT id FROM barcode WHERE sample_id=%s AND id=%s", key, barcode_id):
+            abort(404)
+        write("DELETE FROM barcode WHERE sample_id=%s AND id=%s", key, barcode_id)
+    return redirect(f"/view_sample?sample_id={key}&show_barcodes=1#barcodes")

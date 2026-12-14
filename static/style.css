@@ -69,3 +69,8 @@ summary { cursor:pointer; font-weight:bold }
 .file-group[open] summary::after { transform:rotate(45deg) }
 
 .note-text { white-space:pre-wrap; overflow-wrap:anywhere }
+
+.barcode-entry { padding:1rem }
+.barcode-entry .fields { align-items:flex-end; gap:.75rem }
+.barcode-entry input { box-sizing:border-box; margin-bottom:0; max-width:100% }
+.barcode-entry label { min-width:0 }
