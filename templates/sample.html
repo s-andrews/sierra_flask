@@ -3,18 +3,16 @@
 {% block content %}
 <h1>Add New Sample</h1>
 {% if sample %}<p><a href="/view_sample?sample_id={{ sample.id }}">View sample {{ sample.id }}</a> or enter another sample below.</p>{% endif %}
-<form method="post" enctype="multipart/form-data">{{ f.token() }}
+<form class="sample-form" method="post" enctype="multipart/form-data">{{ f.token() }}
 {{ f.field('name','Sample name',required=true) }}
 {{ f.select('sample_type','Sample type',types.items(),sample.sample_type_id,'Unknown') }}
 {% if session.is_admin %}
 {{ f.select('user','Owner',users.items(),sample.person_id or session.person_id) }}
-{{ f.check('sample_hidden','Hidden sample',sample.is_hidden) }}
 {{ f.field('lanes_required','Lanes required',sample.lanes_required - (sample.run_qc_lane or 0) if sample else 1,'number',true) }}
 {% endif %}
 {% if codes %}{{ f.select('budget','Budget code',codes.items(),sample.budget_code,'No code' if session.is_admin else none) }}{% endif %}
 {{ f.select('type','Run type',runs.items(),sample.run_type_id) }}
 {{ f.select('adapter','Adapter',adapters.items(),sample.adapter_id,'Unknown') }}
-{{ f.check('qclane','QC lane',sample.run_qc_lane) }}
 {{ f.select('database','Search database',databases.items(),sample.search_database_id,'No mapping') }}
 {{ f.field('barcode_file','Barcode sheet (tab-separated)',type='file') }}
 <label>Note<textarea name="note"></textarea></label>

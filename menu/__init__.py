@@ -64,6 +64,8 @@ def authorize():
         # These handlers check the sample-specific key before returning data.
         return
     if not session.get("person_id"):
+        if request.endpoint == "menu.new_account":
+            return
         return redirect(url_for("home"))
     person = one("SELECT is_admin FROM person WHERE id=%s", session["person_id"])
     if not person:

@@ -33,3 +33,17 @@ summary { cursor:pointer; font-weight:bold }
   font-family:ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size:.875rem;
 }
+.sample-form { max-width:36rem }
+.sample-form :is(input,select,textarea,button) { box-sizing:border-box; width:100% }
+.sample-form textarea { resize:vertical }
+
+.queue-not-received { background-color:#edf0f2 }
+.queue-received { background-color:#f7dcdc }
+.queue-individual-qc { background-color:#fbe5cb }
+.queue-final-qc { background-color:#dcefe2 }
+
+.auth-page header { justify-content:center }
+.auth-page header img { margin:0; max-width:100% }
+.auth-page main { grid-column:1/-1; text-align:center }
+.auth-page form { width:min(100%,20rem); margin-inline:auto }
+.auth-page input { width:100%; box-sizing:border-box }

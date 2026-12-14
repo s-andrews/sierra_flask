@@ -84,6 +84,19 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302, response.get_data(as_text=True)[-300:])
         return response.location
 
+    def test_queue_menu(self):
+        for public in ("0", "1"):
+            for user in (1, 2):
+                with self.subTest(public=public, user=user), patch.dict(settings, PUBLIC_QUEUE=public):
+                    self.sign_in(user)
+                    nav = self.client.get("/").data.split(b"<nav>")[1].split(b"</nav>")[0]
+                    self.assertIn(b'change_details">Change My Details</a>', nav)
+                    self.assertEqual(nav.count(b"Show Queue"), int(user == 1 or public == "1"))
+                    if user == 1:
+                        self.assertLess(nav.index(b"Administration"), nav.index(b"Show Queue"))
+                    else:
+                        self.assertNotIn(b"Administration", nav)
+
     def test_access(self):
         self.sign_in(2)
         with self.client.session_transaction() as state:
@@ -257,9 +270,10 @@ class MenuTests(unittest.TestCase):
 
         self.addCleanup(cleanup)
 
-        def buttons():
+        def buttons(status):
             html = self.client.get("/show_queue").get_data(as_text=True)
-            row = html.split(f'<tr id="sample-{key}">')[1].split("</tr>")[0]
+            row = html.split(f'<tr id="sample-{key}"')[1].split("</tr>")[0]
+            self.assertIn(f'class="queue-{status}"', row)
             return re.findall(r'<button name="action" value="([^"]+)">([^<]+)</button>', row)
 
         def state():
@@ -270,24 +284,41 @@ class MenuTests(unittest.TestCase):
         receive, individual, final = "receive_sample", "pass_individual_qc_sample", "pass_qc_sample"
         self.sign_in(2)
         with patch.dict(settings, PUBLIC_QUEUE="1"):
-            self.assertNotIn(b'name="action"', self.client.get("/show_queue").data)
+            public = self.client.get("/show_queue").data
+            self.assertNotIn(b'name="action"', public)
+            self.assertNotIn(b'class="queue-', public)
             response = self.client.post("/show_queue", data=dict(csrf="test", action=receive, sample_id=key))
             self.assertEqual(response.status_code, 403)
         self.sign_in(1)
         self.submit("/show_queue", action=individual, sample_id=key)
         self.assertEqual(state(), (None, None, None, None))
-        self.assertEqual(buttons(), [(receive, "Receive sample")])
+        self.assertEqual(buttons("not-received"), [(receive, "Receive sample")])
         self.submit("/show_queue", action=receive, sample_id=key)
         self.assertEqual(state()[0], 1)
         self.assertIsNotNone(state()[1])
         self.submit("/show_queue", action=final, sample_id=key)
         self.assertIsNone(state()[3])
-        self.assertEqual(buttons(), [(individual, "Pass Individual QC")])
+        self.assertEqual(buttons("received"), [(individual, "Pass Individual QC")])
         self.submit("/show_queue", action=individual, sample_id=key)
-        self.assertEqual(buttons(), [(final, "Pass Final QC")])
+        self.assertEqual(buttons("individual-qc"), [(final, "Pass Final QC")])
         self.submit("/show_queue", action=final, sample_id=key)
         self.assertTrue(all(state()))
-        self.assertEqual(buttons(), [])
+        self.assertEqual(buttons("final-qc"), [])
+        with app.app_context():
+            write("""UPDATE sample SET submitted_date='2026-12-03 09:15:14', received_date='2026-12-14 11:12:13',
+                     passed_individual_qc_date='2026-12-15 12:34:56', passed_qc_date='2026-12-16 13:14:15'
+                     WHERE id=%s""", key)
+        admin = self.client.get("/show_queue").data
+        self.assertIn(b"15 Dec 2026", admin)
+        self.sign_in(2)
+        with patch.dict(settings, PUBLIC_QUEUE="1"):
+            public = self.client.get("/show_queue").data
+        self.assertIn(b"3 Dec 2026", public)
+        for page in (admin, public):
+            self.assertIn(b"14 Dec 2026", page)
+            self.assertIn(b"16 Dec 2026", page)
+            self.assertNotIn(b"11:12:13", page)
+        self.assertEqual(str(state()[1]), "2026-12-14 11:12:13")
 
     @patch.dict(settings, NOTIFY_ABOUT_RUNS=["observer@example.org", "second@example.org"])
     @patch("menu.flowcells.send_mail", return_value={})
@@ -355,3 +386,47 @@ class MenuTests(unittest.TestCase):
         for observer in settings["NOTIFY_ABOUT_RUNS"]:
             self.assertIn("Alpha", messages[observer])
             self.assertIn("Beta", messages[observer])
+
+    def test_new_sample_flags(self):
+        page = self.client.get("/edit_sample").data
+        self.assertNotIn(b'name="sample_hidden"', page)
+        self.assertNotIn(b'name="qclane"', page)
+        url = self.submit("/edit_sample", name="Default flags", user=1, lanes_required=2,
+                          type=1, sample_hidden=1, qclane=1)
+        key = int(url.split("=")[-1])
+        with app.app_context():
+            self.assertEqual(one("SELECT is_hidden,run_qc_lane,lanes_required FROM sample WHERE id=%s", key),
+                             (0, 0, 2))
+
+    @patch("menu.accounts.send_mail")
+    def test_public_signup(self, mail):
+        self.client = app.test_client()
+        login = self.client.get("/").data
+        self.assertNotIn(b"<nav>", login)
+        self.assertIn(b'new_account">Create New Account', login)
+        form = self.client.get("/new_account").data
+        self.assertNotIn(b"make_admin", form)
+        self.assertIn(b'name="password2"', form)
+        email = "signup@example.org"
+        data = dict(email=email, first_name="Test", last_name="Signup", password="password1",
+                    password2="password1", make_admin="1")
+        with self.client.session_transaction() as state:
+            token = state["csrf"]
+        invalid = dict(data, csrf=token, password2="different")
+        self.assertEqual(self.client.post("/new_account", data=invalid).status_code, 400)
+        mail.assert_not_called()
+        self.submit("/new_account", **data)
+        mail.assert_called_once()
+        self.assertEqual(mail.call_args.args[2], [email])
+        with app.app_context():
+            key, admin, password = one("SELECT id,is_admin,password FROM person WHERE email=%s", email)
+            self.assertEqual(admin, 0)
+            self.assertIsNone(password)
+            self.assertTrue(one("SELECT id FROM person_permission WHERE owner_person_id=%s AND permission_person_id=%s", key, key))
+        self.assertEqual(self.client.post("/new_account", data=dict(data, csrf=token)).status_code, 400)
+        credentials = dict(email=email, password="password1")
+        self.assertEqual(self.client.post("/process_login", data=credentials).status_code, 401)
+        link = re.search(r"/reset_password\?\S+", mail.call_args.args[1])[0]
+        self.submit(link)
+        self.assertEqual(self.client.post("/process_login", data=credentials).status_code, 302)
+        self.assertIn(b"<nav>", self.client.get("/").data)

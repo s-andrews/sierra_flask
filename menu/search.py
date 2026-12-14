@@ -119,14 +119,19 @@ def queue():
         headers = ["Run type", "Lanes", "Owner", "Submitted", "Received", "Passed QC"]
         data = rows("""SELECT run_type.name,sample.lanes_required,
                      IF(person.anonymous,'[Anonymous user]',concat_ws(' ',person.first_name,person.last_name)),
-                     sample.submitted_date,sample.received_date,sample.passed_qc_date
+                     DATE_FORMAT(sample.submitted_date,'%e %b %Y'),
+                     DATE_FORMAT(sample.received_date,'%e %b %Y'),
+                     DATE_FORMAT(sample.passed_qc_date,'%e %b %Y')
                      FROM sample,person,run_type WHERE sample.is_complete!=1 AND sample.run_type_id=run_type.id
                      AND sample.person_id=person.id ORDER BY run_type.name,sample.submitted_date DESC""")
         return render_template("queue.html", headers=headers, groups={"": data})
     headers = ["ID", "Name", "Run type", "Owner", "Lanes run", "Requested", "QC lane", "Received", "Individual QC", "Final QC"]
     data = rows("""SELECT sample.id,sample.users_sample_name,run_type.name,concat_ws(' ',person.first_name,person.last_name),
                  (SELECT count(*) FROM lane WHERE sample_id=sample.id),sample.lanes_required,
-                 IF(sample.run_qc_lane,'Yes','No'),sample.received_date,sample.passed_individual_qc_date,sample.passed_qc_date
+                 IF(sample.run_qc_lane,'Yes','No'),
+                 DATE_FORMAT(sample.received_date,'%e %b %Y'),
+                 DATE_FORMAT(sample.passed_individual_qc_date,'%e %b %Y'),
+                 DATE_FORMAT(sample.passed_qc_date,'%e %b %Y')
                  FROM sample,person,run_type WHERE sample.is_complete!=1 AND sample.person_id=person.id
                  AND sample.run_type_id=run_type.id ORDER BY sample.submitted_date""")
     groups = {}

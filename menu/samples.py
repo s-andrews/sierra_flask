@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import abort, current_app, flash, redirect, render_template, request, session
 from werkzeug.exceptions import BadRequest
 
-from . import flag, menu, one, required, rows, settings, write
+from . import menu, one, required, rows, settings, write
 from .search import owners
 
 
@@ -116,10 +116,9 @@ def edit_sample():
     if len(name) > 50:
         raise BadRequest("Sample names can contain at most 50 characters.")
     owner = session["person_id"]
-    hidden, lanes = 0, 1
+    lanes = 1
     if session["is_admin"]:
         owner = choice("user", users)
-        hidden = flag("sample_hidden")
         lanes = request.form.get("lanes_required", type=int)
         if lanes is None or not 1 <= lanes <= 20:
             raise BadRequest("Enter between 1 and 20 lanes.")
@@ -131,11 +130,10 @@ def edit_sample():
     adapter = choice("adapter", adapters, True)
     mapping = choice("database", databases, True)
     barcodes = barcode_sheet(request.files.get("barcode_file"))
-    qc = flag("qclane")
     sample_id = write("""INSERT INTO sample (person_id,users_sample_name,is_hidden,sample_type_id,
                        lanes_required,adapter_id,budget_code,search_database_id,is_complete,run_qc_lane,
-                       submitted_date,run_type_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,0,%s,NOW(),%s)""",
-                      owner, name, hidden, sample_type, lanes + qc, adapter, budget, mapping, qc, run)
+                       submitted_date,run_type_id) VALUES (%s,%s,0,%s,%s,%s,%s,%s,0,0,NOW(),%s)""",
+                      owner, name, sample_type, lanes, adapter, budget, mapping, run)
     for first, second, label in barcodes:
         write("""INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode,name)
                  VALUES (%s,%s,%s,%s)""", sample_id, first, second, label)

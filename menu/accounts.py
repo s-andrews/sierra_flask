@@ -10,23 +10,29 @@ from . import admin_only, flag, menu, one, required, rows, settings, write
 from .mail import send_mail
 
 
-def save_details(person_id):
+def account_fields():
     first, last = required("first_name"), required("last_name")
     phone = request.form.get("phone", "").strip()
+    if max(map(len, (first, last, phone))) > 50:
+        raise BadRequest("Names and phone numbers must each fit within 50 characters.")
+    return first, last, phone
+
+
+def account_email(person_id=None):
+    email = required("email")
+    if len(email) > 100 or not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+", email):
+        raise BadRequest("Please enter a valid email address.")
+    existing = one("SELECT id FROM person WHERE email=%s", email)
+    if existing and existing[0] != person_id:
+        raise BadRequest("That email address already has an account. Use the password reset option to sign in.")
+    return email
+
+
+def save_details(person_id):
+    first, last, phone = account_fields()
     if session["is_admin"]:
-        email = required("email")
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+", email):
-            raise BadRequest("Please enter a valid email address.")
-        existing = one("SELECT id FROM person WHERE email=%s", email)
-        if existing and existing[0] != person_id:
-            raise BadRequest("That email address already has an account.")
+        email = account_email(person_id)
         admin = flag("make_admin")
-        if not person_id:
-            person_id = write("""INSERT INTO person (first_name,last_name,email,phone,is_admin)
-                               VALUES (%s,%s,%s,%s,%s)""", first, last, email, phone, admin)
-            write("INSERT INTO person_permission (owner_person_id,permission_person_id) VALUES (%s,%s)",
-                  person_id, person_id)
-            return person_id
         write("""UPDATE person SET first_name=%s,last_name=%s,phone=%s,email=%s,
                  is_admin=%s,anonymous=%s WHERE id=%s""",
               first, last, phone, email, admin, flag("anonymous"), person_id)
@@ -42,12 +48,33 @@ def save_details(person_id):
 
 @menu.route("/new_account", methods=["GET", "POST"])
 def new_account():
-    admin_only()
-    if request.method == "POST":
-        person_id = save_details(None)
-        flash("User created. The account needs a password reset before first login.")
-        return redirect(f"/change_details?person_id={person_id}")
-    return render_template("account.html", new=True, person={})
+    signup = not session.get("person_id")
+    if not signup:
+        admin_only()
+    if request.method == "GET":
+        return render_template("account.html", new=True, signup=signup, person={})
+
+    first, last, phone = account_fields()
+    email = account_email()
+    if signup:
+        password = confirmed_password()
+        # Only the first public registration on an empty installation is an admin.
+        person_id = write("""INSERT INTO person (first_name,last_name,email,phone,is_admin)
+                           SELECT %s,%s,%s,%s,COUNT(*)=0 FROM person""",
+                          first, last, email, phone or "[No phone number]")
+    else:
+        person_id = write("""INSERT INTO person (first_name,last_name,email,phone,is_admin)
+                           VALUES (%s,%s,%s,%s,%s)""", first, last, email, phone, flag("make_admin"))
+    write("INSERT INTO person_permission (owner_person_id,permission_person_id) VALUES (%s,%s)",
+          person_id, person_id)
+    if signup:
+        if not send_confirmation(person_id, email, password, signup=True):
+            flash("Account created, but email delivery failed. Use Set or reset your password to try again.")
+        else:
+            flash("Check your email and confirm your new account within 24 hours before signing in.")
+        return redirect("/")
+    flash("User created. The account needs a password reset before first login.")
+    return redirect(f"/change_details?person_id={person_id}")
 
 
 @menu.route("/change_details", methods=["GET", "POST"])
@@ -103,29 +130,41 @@ def new_hash(password):
     return generate_hash(password, salt)
 
 
+def confirmed_password():
+    password = request.form.get("password", "")
+    if len(password) < 8 or password != request.form.get("password2"):
+        raise BadRequest("Enter the same password of at least eight characters twice.")
+    return password
+
+
+def send_confirmation(person_id, email, password, *, signup=False):
+    secret = secrets.token_hex(20)
+    write("""INSERT INTO password_reset (person_id,date,secret,password) VALUES (%s,NOW(),%s,%s)
+             ON DUPLICATE KEY UPDATE date=NOW(),secret=VALUES(secret),password=VALUES(password)""",
+          person_id, secret, new_hash(password))
+    base = settings.get("FLASK_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
+    link = f"{base}/reset_password?person_id={person_id}&secret={secret}"
+    subject = "Confirm your new Sierra account" if signup else "Confirm your password"
+    body = f"{subject} within 24 hours at {link}\nIgnore this email if you did not request this."
+    try:
+        send_mail(subject, body, [email], private=True)
+    except (KeyError, OSError, ValueError):
+        write("UPDATE password_reset SET date=NULL,secret=NULL,password=NULL WHERE person_id=%s AND secret=%s",
+              person_id, secret)
+        return False
+    return True
+
+
 @menu.route("/password_reset", methods=["GET", "POST"])
 def password_reset():
     if request.method == "GET":
         return render_template("reset.html")
-    password = request.form.get("password", "")
-    if len(password) < 8 or password != request.form.get("password2"):
-        raise BadRequest("Enter the same password of at least eight characters twice.")
+    password = confirmed_password()
     email = required("email")
     person = one("SELECT id,email FROM person WHERE email=%s", email)
     if person and not one("""SELECT id FROM password_reset WHERE person_id=%s
                             AND date > NOW()-INTERVAL 30 MINUTE""", person[0]):
-        secret = secrets.token_hex(20)
-        write("""INSERT INTO password_reset (person_id,date,secret,password) VALUES (%s,NOW(),%s,%s)
-                 ON DUPLICATE KEY UPDATE date=NOW(),secret=VALUES(secret),password=VALUES(password)""",
-              person[0], secret, new_hash(password))
-        base = settings.get("FLASK_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
-        link = f"{base}/reset_password?person_id={person[0]}&secret={secret}"
-        try:
-            send_mail("Confirm your password", f"Confirm your new Sierra password within 24 hours at {link}\n"
-                      "Ignore this email if you did not request a password change.", [person[1]], private=True)
-        except (KeyError, OSError, ValueError):
-            write("UPDATE password_reset SET date=NULL,secret=NULL,password=NULL WHERE person_id=%s AND secret=%s",
-                  person[0], secret)
+        if not send_confirmation(person[0], person[1], password):
             return render_template("error.html", message="Email delivery failed. Check the SMTP settings."), 502
     flash("If the account exists, check its email for a confirmation link. Requests are limited to one per 30 minutes.")
     return redirect("/")
