@@ -63,7 +63,8 @@
 {% else %}<tr><td colspan="4">No notes</td></tr>{% endfor %}
 </tbody></table>
 {% if can_edit %}
-<h3>Add a note</h3>
+<details class="file-group">
+<summary><h3>Add a note</h3></summary>
 <form class="sample-form" method="post" action="{{ url_for('menu.add_note') }}" enctype="multipart/form-data">
 {{ f.token() }}
 <input type="hidden" name="sample_id" value="{{ sample.id }}">
@@ -71,5 +72,40 @@
 {{ f.field('attachment','Attachment (optional)',type='file') }}
 <button>Add note</button>
 </form>
+</details>
+<h2 id="sharing">Sharing links</h2>
+<table>
+<thead><tr><th>Link</th><th>Reason</th><th>Action</th></tr></thead>
+<tbody>
+{% for link in links %}
+<tr>
+<td class="sharing-url">
+{% set address = url_for('menu.view_sample', sample_id=sample.id, authkey=link.authkey, _external=true) %}
+<a href="{{ address }}" rel="noreferrer">{{ address }}</a>
+</td>
+<td>{{ link.message or '—' }}</td>
+<td>
+<form method="post" action="{{ url_for('menu.remove_authkey') }}"
+      onsubmit="return confirm('Revoke this sharing link? Anyone using it will lose access through this link.')">
+{{ f.token() }}
+<input type="hidden" name="sample_id" value="{{ sample.id }}">
+<input type="hidden" name="authkey_id" value="{{ link.id }}">
+<button>Revoke link</button>
+</form>
+</td>
+</tr>
+{% else %}<tr><td colspan="3">No sharing links</td></tr>{% endfor %}
+</tbody>
+</table>
+<details class="file-group">
+<summary><h3>Create a new sharing link</h3></summary>
+<form class="sample-form" method="post" action="{{ url_for('menu.add_authkey') }}">
+{{ f.token() }}
+<input type="hidden" name="sample_id" value="{{ sample.id }}">
+<p>Anyone with the link can view this sample, its notes, attachments and available results without signing in until you revoke the link.</p>
+<label>Reason for link (optional)<input name="message" maxlength="200"></label>
+<button>Create link</button>
+</form>
+</details>
 {% endif %}
 {% endblock %}

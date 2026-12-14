@@ -1,9 +1,11 @@
 import re
+import secrets
 import time
+from datetime import datetime
 from contextlib import contextmanager
 from pathlib import Path
 
-from flask import abort, current_app, flash, redirect, render_template, request, send_file, session
+from flask import abort, current_app, flash, redirect, render_template, request, send_file, session, url_for
 from werkzeug.exceptions import BadRequest
 
 from . import menu, one, required, rows, settings, write
@@ -216,7 +218,11 @@ def sample_page(key, barcode_error=None):
                   JOIN run ON run.flowcell_id=lane.flowcell_id WHERE lane.sample_id=%s
                   ORDER BY run.date,lane.lane_number""", (key,))
     can_edit = session.get("person_id") and (session.get("is_admin") or sample["person_id"] == session["person_id"])
-    return render_template("view_sample.html", sample=sample, details=details, notes=notes, codes=codes,
+    links = []
+    if can_edit:
+        links = rows("""SELECT id,authkey,message FROM sample_auth_key
+                      WHERE sample_id=%s ORDER BY id DESC""", (key,), named=True)
+    return render_template("view_sample.html", sample=sample, details=details, notes=notes, codes=codes, links=links,
                            lanes=lanes, status=status, can_edit=can_edit, barcode_error=barcode_error)
 
 
@@ -373,3 +379,26 @@ def remove_barcode():
             abort(404)
         write("DELETE FROM barcode WHERE sample_id=%s AND id=%s", key, barcode_id)
     return redirect(f"/view_sample?sample_id={key}&show_barcodes=1#barcodes")
+
+
+@menu.post("/add_authkey")
+def add_authkey():
+    key = request.form.get("sample_id", type=int)
+    sample_record(key, edit=True)
+    message = request.form.get("message", "").strip() or datetime.now().strftime("Created on %d %b %Y at %H:%M")
+    if len(message) > 200:
+        raise BadRequest("The reason for a link can contain up to 200 characters.")
+    write("""INSERT INTO sample_auth_key (sample_id,person_id,authkey,message)
+             VALUES (%s,%s,%s,%s)""", key, session["person_id"], secrets.token_urlsafe(37), message)
+    return redirect(url_for("menu.view_sample", sample_id=key, _anchor="sharing"))
+
+
+@menu.post("/remove_authkey")
+def remove_authkey():
+    key = request.form.get("sample_id", type=int)
+    sample_record(key, edit=True)
+    link_id = request.form.get("authkey_id", type=int)
+    if not link_id or not one("SELECT id FROM sample_auth_key WHERE sample_id=%s AND id=%s", key, link_id):
+        abort(404)
+    write("DELETE FROM sample_auth_key WHERE sample_id=%s AND id=%s", key, link_id)
+    return redirect(url_for("menu.view_sample", sample_id=key, _anchor="sharing"))

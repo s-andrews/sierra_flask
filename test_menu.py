@@ -586,7 +586,7 @@ class MenuTests(unittest.TestCase):
             sample = write("""INSERT INTO sample (person_id,users_sample_name,submitted_date)
                            VALUES (2,'DateTestSample','2026-12-14 23:59:59')""")
         page = self.client.get("/search").data
-        self.assertEqual(page.count(b'type="date"'), 4)
+        self.assertEqual(page.count(b'<input type="date"'), 4)
         active, retired = re.findall(rb'<optgroup label="[^"]+">(.*?)</optgroup>', page, re.S)
         self.assertIn(b'>Test</option>', active)
         self.assertIn(b'>Past type</option>', retired)
@@ -598,3 +598,43 @@ class MenuTests(unittest.TestCase):
             for dates in ("&from=2026-12-15", "&to=2026-12-13"):
                 self.assertNotIn(label, self.client.get(url + dates).data)
             self.assertEqual(self.client.get(url + "&from=2026-12-15&to=2026-12-14").status_code, 400)
+
+    def test_sample_sharing_links(self):
+        with app.app_context():
+            key = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Share test')")
+            other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Other')")
+            reader = write("INSERT INTO person (email,is_admin) VALUES ('link-reader@example.org',0)")
+            write("INSERT INTO person_permission (owner_person_id,permission_person_id) VALUES (2,%s)", reader)
+        self.sign_in(2)
+        url = f"/view_sample?sample_id={key}"
+        page = self.client.get(url).data
+        for title in ("Add a note", "Create a new sharing link"):
+            self.assertIn(f'<details class="file-group">\n<summary><h3>{title}</h3>'.encode(), page)
+        self.assertIn(b"No sharing links", page)
+        self.assertEqual(self.submit("/add_authkey", sample_id=key, message="Review"), url + "#sharing")
+        with app.app_context():
+            link_id, token, author = one("SELECT id,authkey,person_id FROM sample_auth_key WHERE sample_id=%s", key)
+        self.assertEqual(author, 2)
+        shared = f"{url}&authkey={token}"
+        response = self.client.get(url)
+        self.assertIn(b"Review", response.data)
+        self.assertIn(token.encode(), response.data)
+        self.assertTrue(response.cache_control.no_store)
+        guest = app.test_client()
+        page = guest.get(shared)
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn(b"Sharing links", page.data)
+        self.assertNotIn(b"Add a note", page.data)
+        self.assertEqual(guest.get(f"/view_sample?sample_id={other}&authkey={token}").status_code, 403)
+        data = dict(sample_id=key, authkey_id=link_id, csrf="test")
+        self.assertEqual(self.client.post("/remove_authkey", data=dict(data,sample_id=other)).status_code, 404)
+        self.sign_in(reader)
+        self.assertNotIn(token.encode(), self.client.get(url).data)
+        for path in ("/add_authkey", "/remove_authkey"):
+            self.assertEqual(self.client.post(path, data=data).status_code, 403)
+        self.sign_in(1)
+        self.submit("/add_authkey", sample_id=key)
+        self.assertIn(b"Created on", self.client.get(url).data)
+        self.submit("/remove_authkey", **data)
+        self.assertEqual(guest.get(shared).status_code, 403)
+        self.assertNotIn(token.encode(), self.client.get(url).data)

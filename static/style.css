@@ -85,3 +85,6 @@ summary { cursor:pointer; font-weight:bold }
   .search-dates { gap:.3rem; font-size:.875rem }
   .search-dates :is(input,select) { padding-inline:.15rem }
 }
+
+.file-group > .sample-form { padding:1rem }
+.sharing-url { overflow-wrap:anywhere }
