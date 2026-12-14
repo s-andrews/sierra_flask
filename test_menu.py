@@ -221,3 +221,45 @@ class MenuTests(unittest.TestCase):
             with patch.dict(settings, DATA_FOLDER=str(Path(root) / "missing")):
                 self.assertIn(b"run folder is missing", self.client.get(page).data)
                 self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_queue_actions(self):
+        with app.app_context():
+            key = write("INSERT INTO sample (person_id,run_type_id,users_sample_name,lanes_required) VALUES (2,1,'Queue test',1)")
+
+        def cleanup():
+            with app.app_context():
+                write("DELETE FROM sample WHERE id=%s", key)
+
+        self.addCleanup(cleanup)
+
+        def buttons():
+            html = self.client.get("/show_queue").get_data(as_text=True)
+            row = html.split(f'<tr id="sample-{key}">')[1].split("</tr>")[0]
+            return re.findall(r'<button name="action" value="([^"]+)">([^<]+)</button>', row)
+
+        def state():
+            with app.app_context():
+                return one("""SELECT received_by_person_id,received_date,passed_individual_qc_date,
+                            passed_qc_date FROM sample WHERE id=%s""", key)
+
+        receive, individual, final = "receive_sample", "pass_individual_qc_sample", "pass_qc_sample"
+        self.sign_in(2)
+        with patch.dict(settings, PUBLIC_QUEUE="1"):
+            self.assertNotIn(b'name="action"', self.client.get("/show_queue").data)
+            response = self.client.post("/show_queue", data=dict(csrf="test", action=receive, sample_id=key))
+            self.assertEqual(response.status_code, 403)
+        self.sign_in(1)
+        self.submit("/show_queue", action=individual, sample_id=key)
+        self.assertEqual(state(), (None, None, None, None))
+        self.assertEqual(buttons(), [(receive, "Receive sample")])
+        self.submit("/show_queue", action=receive, sample_id=key)
+        self.assertEqual(state()[0], 1)
+        self.assertIsNotNone(state()[1])
+        self.submit("/show_queue", action=final, sample_id=key)
+        self.assertIsNone(state()[3])
+        self.assertEqual(buttons(), [(individual, "Pass Individual QC")])
+        self.submit("/show_queue", action=individual, sample_id=key)
+        self.assertEqual(buttons(), [(final, "Pass Final QC")])
+        self.submit("/show_queue", action=final, sample_id=key)
+        self.assertTrue(all(state()))
+        self.assertEqual(buttons(), [])

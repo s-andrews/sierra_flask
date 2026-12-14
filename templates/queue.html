@@ -1,9 +1,39 @@
 {% extends "base.html" %}
-{% import "forms.html" as f %}
+{% import "forms.html" as f with context %}
+{% macro stage(sample_id, date, enabled, action, label) %}
+<td>
+{% if date %}{{ date }}
+{% elif enabled %}
+<form method="post" action="{{ url_for('menu.advance_queue') }}">
+{{ f.token() }}
+<input type="hidden" name="sample_id" value="{{ sample_id }}">
+<button name="action" value="{{ action }}">{{ label }}</button>
+</form>
+{% else %}—{% endif %}
+</td>
+{% endmacro %}
 {% block content %}
 <h1>Show Queue</h1>
 {% for name,data in groups|dictsort %}
 {% if name %}<h2>{{ name }}</h2>{% endif %}
-{{ f.table(headers,data,link) }}
+{% if session.is_admin %}
+<table>
+<thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in data %}
+{% set received, individual, final = row[-3:] %}
+<tr id="sample-{{ row[0] }}">
+<td><a href="{{ url_for('menu.view_sample', sample_id=row[0]) }}">{{ row[0] }}</a></td>
+{% for cell in row[1:-3] %}<td>{{ cell if cell != none else '—' }}</td>{% endfor %}
+{{ stage(row[0], received, true, 'receive_sample', 'Receive sample') }}
+{{ stage(row[0], individual, received, 'pass_individual_qc_sample', 'Pass Individual QC') }}
+{{ stage(row[0], final, received and individual, 'pass_qc_sample', 'Pass Final QC') }}
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+{{ f.table(headers,data) }}
+{% endif %}
 {% else %}<p>No samples in the queue</p>{% endfor %}
 {% endblock %}
