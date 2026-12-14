@@ -1,14 +1,23 @@
+from collections import defaultdict
+from contextlib import contextmanager
+from datetime import date, timedelta
+
 from flask import abort, flash, redirect, render_template, request
 from werkzeug.exceptions import BadRequest
 
-from . import admin_only, menu, one, required, rows, write
+from . import admin_only, menu, one, required, rows, settings, write
+from .mail import send_mail
 
 
 @menu.route("/new_flowcell", methods=["GET", "POST"])
 def flowcell():
     admin_only()
     if "flowcell_id" in request.args:
-        return layout(request.args.get("flowcell_id", type=int))
+        key = request.args.get("flowcell_id", type=int)
+        if not key:
+            abort(400)
+        with flowcell_lock(key):
+            return layout(key)
     if request.method == "POST":
         serial = required("serial")
         run_type = request.form.get("run_type", type=int)
@@ -37,12 +46,26 @@ def layout(key):
     if not cell:
         abort(404)
     serial, capacity, run_type, title, run_id = cell
+    run = one("""SELECT run.id,run.date,run.run_folder_name,instrument.description
+                 FROM run LEFT JOIN instrument ON run.instrument_id=instrument.id
+                 WHERE run.flowcell_id=%s""", key)
     occupied = rows("""SELECT lane.lane_number,lane.id,sample.id,sample.users_sample_name
                      FROM lane,sample WHERE lane.sample_id=sample.id AND lane.flowcell_id=%s
                      ORDER BY lane.lane_number""", (key,))
+    if request.method == "POST" and "remove_lane" in request.form:
+        if run_id or run:
+            raise BadRequest("Samples cannot be removed after a run has been created.")
+        lane_id = request.form.get("remove_lane", type=int)
+        sample_id = next((row[2] for row in occupied if row[1] == lane_id), None)
+        if sample_id is None:
+            raise BadRequest("That lane is no longer assigned to this flowcell.")
+        write("DELETE FROM lane WHERE id=%s AND flowcell_id=%s", lane_id, key)
+        write("UPDATE sample SET is_complete=0 WHERE id=%s", sample_id)
+        flash(f"Sample {sample_id} removed from flowcell {serial}.")
+        return redirect(f"/new_flowcell?flowcell_id={key}")
     free = sorted(set(range(1, capacity + 1)) - {row[0] for row in occupied})
     choices = {}
-    if not run_id and free:
+    if not run_id and not run and free:
         data = rows("""SELECT s.id,s.users_sample_name,p.first_name,p.last_name,r.name,s.lanes_required,
                      (SELECT count(*) FROM lane WHERE sample_id=s.id)
                      FROM sample s JOIN person p ON p.id=s.person_id JOIN run_type r ON r.id=s.run_type_id
@@ -59,4 +82,99 @@ def layout(key):
         write("""UPDATE sample SET is_complete=1 WHERE id=%s AND lanes_required=
                  (SELECT count(*) FROM lane WHERE sample_id=%s)""", sample, sample)
         return redirect(f"/new_flowcell?flowcell_id={key}")
-    return render_template("layout.html", serial=serial, title=title, occupied=occupied, choices=choices, free=free)
+    return render_template("layout.html", serial=serial, title=title, occupied=occupied, choices=choices,
+                           free=free, key=key, run=run, run_id=run_id)
+
+
+@contextmanager
+def flowcell_lock(key):
+    # The legacy MyISAM tables have no row locks or unique run.flowcell_id.
+    # Serialize lane assignment and run creation for this flowcell only.
+    if request.method != "POST":
+        yield
+        return
+    name = f"sierra.flowcell.{key}"
+    if one("SELECT GET_LOCK(%s,5)", name) != (1,):
+        abort(409, "This flowcell is being updated. Please try again.")
+    try:
+        yield
+    finally:
+        one("SELECT RELEASE_LOCK(%s)", name)
+
+
+@menu.route("/create_run", methods=["GET", "POST"])
+def create_run():
+    admin_only()
+    key = request.values.get("flowcell_id", type=int)
+    if not key or key < 1:
+        abort(400)
+    with flowcell_lock(key):
+        cell = one("""SELECT flowcell.serial_number,flowcell.available_lanes,run_type.name,
+                    run_type.id,flowcell.run_id FROM flowcell,run_type
+                    WHERE flowcell.id=%s AND flowcell.run_type_id=run_type.id""", key)
+        if not cell:
+            abort(404)
+        serial, capacity, title, run_type, run_id = cell
+        if run_id or one("SELECT id FROM run WHERE flowcell_id=%s", key):
+            raise BadRequest("This flowcell already has a run.")
+        samples = rows("""SELECT sample_id,sample.users_sample_name,person.email,person.first_name,person.last_name
+                        FROM lane,sample,person WHERE lane.flowcell_id=%s AND lane.sample_id=sample.id
+                        AND sample.person_id=person.id ORDER BY lane.lane_number""", (key,))
+        if not samples:
+            raise BadRequest("Assign at least one sample before creating a run.")
+        machines = rows("""SELECT instrument.id,instrument.serial_number,instrument.description
+                         FROM run_type_instrument,instrument WHERE run_type_instrument.run_type_id=%s
+                         AND run_type_instrument.instrument_id=instrument.id AND instrument.retired!=1
+                         AND instrument.available=1""", (run_type,))
+        today = date.today()
+        tomorrow = today + timedelta(days=1)
+        if request.method == "GET":
+            options = [(mid, f"{desc} ({code})" if desc and code else desc or code or mid)
+                       for mid, code, desc in machines]
+            first = machines[0][1] if machines else ""
+            folder = f"{today:%y%m%d}_{first or ''}_0001_{serial}"
+            return render_template("new_run.html", key=key, serial=serial, capacity=capacity,
+                                   assigned=len(samples), title=title, machines=options,
+                                   today=today, tomorrow=tomorrow, folder=folder)
+
+        machine = request.form.get("machine_id", type=int)
+        if machine not in {row[0] for row in machines}:
+            raise BadRequest("Choose an available instrument for this run type.")
+        try:
+            day = date.fromisoformat(request.form.get("date", ""))
+        except ValueError:
+            raise BadRequest("Enter a valid run date.") from None
+        if day.year < 2009 or day > tomorrow:
+            raise BadRequest("The run date must be between 1 January 2009 and tomorrow.")
+        folder = required("run_folder").strip("/")
+        if not folder or len(folder) > 100 or folder in (".", "..") or "/" in folder or "\x00" in folder:
+            raise BadRequest("Enter a single run folder name of up to 100 characters.")
+        run_id = write("""INSERT INTO run (flowcell_id,instrument_id,date,run_folder_name)
+                        VALUES (%s,%s,%s,%s)""", key, machine, day, folder)
+        write("UPDATE flowcell SET run_id=%s WHERE id=%s", run_id, key)
+
+    flash(f"Run {run_id} created for flowcell {serial}.")
+    notify_run(key, title, samples)
+    return redirect("/")
+
+
+def notify_run(key, title, samples):
+    observers = set(settings.get("NOTIFY_ABOUT_RUNS", []))
+    grouped = defaultdict(list)
+    for sample_id, name, email, first, last in samples:
+        label = f"Sample {sample_id} {name}"
+        if email and email not in observers:
+            grouped[email].append(label)
+        for address in observers:
+            grouped[address].append(f"{label} ({first} {last})")
+    failed = 0
+    for address, labels in grouped.items():
+        body = render_template("new_run_email.txt", key=key, title=title, samples=labels)
+        try:
+            refused = send_mail("New Sequencing Run Started", body, [address], private=True)
+            if refused:
+                failed += 1
+        except (KeyError, OSError, ValueError):
+            failed += 1
+    if failed:
+        flash(f"Delivery failed for {failed} run notification(s). The run is saved.")

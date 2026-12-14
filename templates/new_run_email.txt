@@ -1,0 +1,8 @@
+A new {{ title }} sequencing run has started for flowcell {{ key }}.
+
+Samples included in this notification
+{% for sample in samples %}
+  - {{ sample }}
+{% endfor %}
+
+Results may take a few days to appear in Sierra.

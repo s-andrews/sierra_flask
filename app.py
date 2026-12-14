@@ -80,7 +80,20 @@ def home():
         else:
             cursor.execute(RESULTS_SQL, owner)
         results = cursor.fetchall()
-    return render_template("home.html", samples=samples, results=results, queue=queue)
+        pending = None
+        if session["is_admin"]:
+            cursor.execute(PENDING_FLOWCELLS_SQL)
+            pending = cursor.fetchall()
+    return render_template("home.html", samples=samples, results=results, queue=queue,
+                           pending_flowcells=pending)
+
+
+PENDING_FLOWCELLS_SQL = """
+SELECT flowcell.id,flowcell.serial_number,run_type.name
+FROM flowcell,run_type
+WHERE flowcell.run_id IS NULL AND flowcell.run_type_id=run_type.id
+ORDER BY flowcell.id
+"""
 
 
 QUEUE_SQL = """

@@ -12,7 +12,13 @@ def read_config(path):
     for line in path.read_text().splitlines():
         fields = line.split(None, 1)
         if fields and not fields[0].startswith("#"):
-            settings[fields[0]] = fields[1].strip() if len(fields) > 1 else ""
+            key = fields[0]
+            value = fields[1].strip() if len(fields) > 1 else ""
+            if key == "NOTIFY_ABOUT_RUNS":
+                if value:
+                    settings.setdefault(key, []).append(value)
+            else:
+                settings[key] = value
     return settings
 
 

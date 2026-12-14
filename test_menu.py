@@ -1,5 +1,6 @@
 """Exercise the menu on a private, socket-only MariaDB with synthetic records."""
 import io
+from datetime import date, timedelta
 import re
 import shutil
 import subprocess
@@ -155,6 +156,30 @@ class MenuTests(unittest.TestCase):
         with app.app_context():
             self.assertEqual(one("SELECT is_complete FROM sample WHERE id=%s", key), (1,))
 
+    def test_remove_lane(self):
+        with app.app_context():
+            sample = write("""INSERT INTO sample (person_id,run_type_id,users_sample_name,lanes_required,
+                           passed_qc_date) VALUES (2,1,'Shared lanes',2,NOW())""")
+        layout = self.submit("/new_flowcell", serial="RemoveTest", run_type=1)
+        other = self.submit("/new_flowcell", serial="OtherCell", run_type=1)
+        for number in (1, 2):
+            self.submit(layout, lane_number=number, sample_id=sample)
+        with app.app_context():
+            lane = one("SELECT id FROM lane WHERE sample_id=%s AND lane_number=1", sample)[0]
+            self.assertEqual(one("SELECT is_complete FROM sample WHERE id=%s", sample), (1,))
+        self.assertEqual(self.client.get(layout).data.count(b'name="remove_lane"'), 2)
+        data = dict(csrf="test", remove_lane=lane)
+        self.assertEqual(self.client.post(other, data=data).status_code, 400)
+        self.sign_in(2)
+        self.assertEqual(self.client.post(layout, data=data).status_code, 403)
+        self.sign_in(1)
+        self.assertEqual(self.submit(layout, remove_lane=lane), layout)
+        self.assertEqual(self.client.post(layout, data=data).status_code, 400)
+        with app.app_context():
+            self.assertEqual(one("SELECT is_complete FROM sample WHERE id=%s", sample), (0,))
+            self.assertEqual(one("SELECT lane_number FROM lane WHERE sample_id=%s", sample), (2,))
+        self.submit(layout, lane_number=1, sample_id=sample)
+
     def test_lane_files(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(settings, DATA_FOLDER=root):
             folder = Path(root) / "example/Unaligned/Project_Test/Sample_lane1"
@@ -263,3 +288,70 @@ class MenuTests(unittest.TestCase):
         self.submit("/show_queue", action=final, sample_id=key)
         self.assertTrue(all(state()))
         self.assertEqual(buttons(), [])
+
+    @patch.dict(settings, NOTIFY_ABOUT_RUNS=["observer@example.org", "second@example.org"])
+    @patch("menu.flowcells.send_mail", return_value={})
+    def test_run_creation(self, mail):
+        with app.app_context():
+            kind = write("INSERT INTO run_type (name,lanes,retired) VALUES ('Run test',3,0)")
+            cell = write("INSERT INTO flowcell (serial_number,run_type_id,available_lanes) VALUES ('FC99',%s,3)", kind)
+        layout = f"/new_flowcell?flowcell_id={cell}"
+        homepage = self.client.get("/").data
+        self.assertIn(b"Pending Flowcells", homepage)
+        self.assertIn(b"FC99", homepage)
+        self.assertIn(layout.encode(), homepage)
+        form = f"/create_run?flowcell_id={cell}"
+        button = b"Create a Run from this Flowcell"
+        self.assertNotIn(button, self.client.get(layout).data)
+        self.assertEqual(self.client.get(form).status_code, 400)
+        for owner, name in enumerate(("Alpha", "Beta"), 1):
+            with app.app_context():
+                sample = write("""INSERT INTO sample (person_id,users_sample_name,run_type_id,lanes_required,
+                               passed_qc_date) VALUES (%s,%s,%s,1,NOW())""", owner, name, kind)
+            self.submit(layout, sample_id=sample, lane_number=owner)
+            self.assertIn(button, self.client.get(layout).data)
+        self.assertIn(b"No active instruments", self.client.get(form).data)
+        with app.app_context():
+            for serial, available, retired in (("Offline", 0, 0), ("Retired", 1, 1), ("M01", 1, 0)):
+                machine = write("""INSERT INTO instrument (serial_number,description,available,retired)
+                                VALUES (%s,'Machine',%s,%s)""", serial, available, retired)
+                write("INSERT INTO run_type_instrument (run_type_id,instrument_id) VALUES (%s,%s)", kind, machine)
+        page = self.client.get(form).data
+        self.assertIn(f"{date.today():%y%m%d}_M01_0001_FC99".encode(), page)
+        self.assertNotIn(b"Offline", page)
+        self.assertNotIn(b"Retired", page)
+        data = dict(flowcell_id=cell, machine_id=machine, run_folder="custom", date=date.today().isoformat())
+        self.sign_in(2)
+        self.assertNotIn(b"Pending Flowcells", self.client.get("/").data)
+        self.assertEqual(self.client.get(form).status_code, 403)
+        self.assertEqual(self.client.post("/create_run", data=dict(data, csrf="test")).status_code, 403)
+        self.sign_in(1)
+        for change in (dict(machine_id=0), dict(run_folder=""), dict(date="invalid"),
+                       dict(date=(date.today() + timedelta(days=2)).isoformat())):
+            response = self.client.post("/create_run", data=dict(data, csrf="test") | change)
+            self.assertEqual(response.status_code, 400)
+        mail.assert_not_called()
+        self.assertEqual(self.submit("/create_run", **data), "/")
+        self.assertNotIn(layout.encode(), self.client.get("/").data)
+        with app.app_context():
+            self.assertEqual(one("""SELECT run.instrument_id,run.run_folder_name FROM run JOIN flowcell
+                                ON flowcell.run_id=run.id WHERE flowcell.id=%s AND run.flowcell_id=%s""",
+                                 cell, cell), (machine, "custom"))
+        self.assertNotIn(button, self.client.get(layout).data)
+        self.assertIn(b"custom", self.client.get(layout).data)
+        self.assertNotIn(b'name="remove_lane"', self.client.get(layout).data)
+        with app.app_context():
+            lane = one("SELECT id FROM lane WHERE flowcell_id=%s", cell)[0]
+        self.assertEqual(self.client.post(layout, data=dict(csrf="test", remove_lane=lane)).status_code, 400)
+        with app.app_context():
+            self.assertEqual(one("SELECT count(*) FROM lane WHERE flowcell_id=%s", cell), (2,))
+        self.assertEqual(self.client.post("/create_run", data=dict(data, csrf="test")).status_code, 400)
+        self.assertEqual(mail.call_count, 4)
+        messages = {call.args[2][0]: call.args[1] for call in mail.call_args_list}
+        self.assertIn("Alpha", messages["user1@example.org"])
+        self.assertNotIn("Beta", messages["user1@example.org"])
+        self.assertIn("Beta", messages["user0@example.org"])
+        self.assertNotIn("Alpha", messages["user0@example.org"])
+        for observer in settings["NOTIFY_ABOUT_RUNS"]:
+            self.assertIn("Alpha", messages[observer])
+            self.assertIn("Beta", messages[observer])

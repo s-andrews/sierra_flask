@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% import "forms.html" as f with context %}
+{% block content %}
+<h1>Create New Run</h1>
+<table>
+<tr><th>Flowcell ID</th><td>{{ key }}</td></tr>
+<tr><th>Serial number</th><td>{{ serial }}</td></tr>
+<tr><th>Assigned lanes</th><td>{{ assigned }} of {{ capacity }}</td></tr>
+<tr><th>Run type</th><td>{{ title }}</td></tr>
+</table>
+{% if machines %}
+<form method="post" action="{{ url_for('menu.create_run') }}">
+{{ f.token() }}
+<input type="hidden" name="flowcell_id" value="{{ key }}">
+{{ f.select('machine_id','Instrument',machines) }}
+<label>Run date<input type="date" name="date" value="{{ today }}" min="2009-01-01" max="{{ tomorrow }}" required></label>
+<label>Run folder name<input name="run_folder" value="{{ folder }}" maxlength="100" required></label>
+<p>Creating this run closes lane assignment and sends run notifications.</p>
+<button>Create Run</button>
+</form>
+{% else %}
+<p>No active instruments are available for this run type. <a href="/configuration">Check instrument configuration</a>.</p>
+{% endif %}
+<p><a href="{{ url_for('menu.flowcell',flowcell_id=key) }}">Back to flowcell</a></p>
+{% endblock %}

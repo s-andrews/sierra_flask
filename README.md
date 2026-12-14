@@ -5,10 +5,9 @@ A port of the original sierra LIMS to flask
 
 The signed-in menu covers sample registration, sample summaries, account details,
 sharing, search and queue visibility. Administrators can create users, email user
-groups, register flowcells, assign lanes, edit configuration and run reports.
+groups, register flowcells, assign lanes, create runs, edit configuration and run reports.
 The sample details page is read-only. Click a lane ID on the dashboard,
-sample, search or flowcell page to view its files. Run creation remains
-outside this menu conversion.
+sample, search or flowcell page to view its files.
 
 From the project root, run the following commands using the existing virtual
 environment. The copy command preserves an existing local configuration.
@@ -60,3 +59,10 @@ mariadbd, mariadb-install-db, the mariadb client and the original SQL
 files in ../sierra/SQL. They use a temporary socket-only server, synthetic
 records and mocked SMTP. They skip if those tools or the SQL directory
 are missing. No development data or grants are changed.
+
+## Creating a run
+
+After assigning at least one sample, choose **Create a Run from this Flowcell**.
+The suggested run folder is editable. Saving sends each owner a private list
+of their samples. Repeat `NOTIFY_ABOUT_RUNS` in the configuration for each
+address that should receive the complete list.
