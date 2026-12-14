@@ -685,3 +685,22 @@ class MenuTests(unittest.TestCase):
                 self.assertNotIn("15:45:00", page)
         self.sign_in(2)
         self.assertEqual(self.client.get(link).status_code, 403)
+
+    def test_people_sample_counts(self):
+        with app.app_context():
+            owner = write("INSERT INTO person (email,is_admin) VALUES ('counts@example.org',0)")
+            for complete, name in enumerate(("PendingExample", "FinishedExample")):
+                write("INSERT INTO sample (person_id,users_sample_name,is_complete) VALUES (%s,%s,%s)",
+                      owner, name, complete)
+            write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'DifferentOwner')")
+        page = self.client.get("/search?kind=people&email=counts@example.org").get_data(as_text=True)
+        for status, included, excluded in (("Active", "PendingExample", "FinishedExample"),
+                                           ("Complete", "FinishedExample", "PendingExample")):
+            link = f"/search?kind=samples&user={owner}&status={status}"
+            self.assertIn(f'href="{html.escape(link)}"', page)
+            results = self.client.get(link).get_data(as_text=True)
+            self.assertIn(f'value="{owner}" selected', results)
+            self.assertIn(f'value="{status}" selected', results)
+            self.assertIn(included, results)
+            self.assertNotIn(excluded, results)
+            self.assertNotIn("DifferentOwner", results)

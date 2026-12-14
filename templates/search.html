@@ -17,8 +17,8 @@
 <form class="search-form">
 {{ f.field('name','Sample name') }}{{ f.field('sample_id','Sample ID',type='number') }}{{ f.field('lane_id','Lane ID',type='number') }}
 {{ f.select('sample_type','Sample type',types,empty='Any') }}
-{{ f.select('status','Status',[('Active','Active'),('Complete','Complete')],empty='Any') }}
-{{ f.select('user','Owner',users,session.person_id if not session.is_admin else '', 'All accessible users') }}
+{{ f.select('status','Status',[('Active','Active'),('Complete','Complete')],request.args.get('status',''),empty='Any') }}
+{{ f.select('user','Owner',users,request.args.get('user', session.person_id if not session.is_admin else ''), 'All accessible users') }}
 {{ dates(samples=true) }}
 <button name="kind" value="samples">Search samples</button></form></details>
 {% if session.is_admin %}
@@ -48,7 +48,20 @@
 {% elif request.args.kind == 'runs' %}
 {{ f.table(headers, results, id_buttons={3: ('Flowcell', link)}) }}
 {% else %}
-{{ f.table(headers, results, id_buttons={0: ('Person', link)}) }}
+<table>
+<thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for id, first, last, email, active, complete in results %}
+<tr>
+<td><a class="id-button" href="{{ link }}{{ id }}">Person {{ id }}</a></td>
+<td>{{ first or '—' }}</td><td>{{ last or '—' }}</td><td>{{ email }}</td>
+{% for status, count in [('Active', active), ('Complete', complete)] %}
+<td><a href="{{ url_for('menu.search', kind='samples', user=id, status=status) }}"
+       aria-label="{{ count }} {{ status|lower }} samples for {{ email }}">{{ count }}</a></td>
+{% endfor %}
+</tr>
+{% else %}<tr><td colspan="6">No records found</td></tr>{% endfor %}
+</tbody></table>
 {% endif %}
 {% endif %}
 <script>
