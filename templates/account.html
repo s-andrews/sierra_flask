@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "forms.html" as f with context %}
+{% block content %}
+<h1>{{ 'New User' if new else 'Change Details' }}</h1>
+<form method="post">{{ f.token() }}
+{% if session.is_admin %}{{ f.field('email','Email',person.email,'email',true) }}
+{% else %}<p>{{ person.email }}</p>{% endif %}
+{{ f.field('first_name','First name',person.first_name,required=true) }}
+{{ f.field('last_name','Last name',person.last_name,required=true) }}
+{{ f.field('phone','Phone',person.phone) }}
+{% if session.is_admin %}{{ f.check('make_admin','Administrator',person.is_admin) }}{% endif %}
+{% if not new %}{{ f.check('anonymous','Hide name in public queue',person.anonymous) }}{% endif %}
+<button name="action" value="save">{{ 'Create user' if new else 'Save details' }}</button>
+</form>
+{% if not new %}
+{% if person.id == session.person_id %}
+<h2>Change password</h2>
+<form method="post">{{ f.token() }}
+{{ f.field('old_password','Current password',type='password',required=true) }}
+{{ f.field('password','New password',type='password',required=true) }}
+{{ f.field('password2','Repeat new password',type='password',required=true) }}
+<button name="action" value="password">Change password</button></form>
+{% endif %}
+<h2>Users with access to these samples</h2>
+{% for id,first,last,email in outgoing %}
+<form method="post">{{ f.token() }}{{ first }} {{ last }} ({{ email }})
+<input type="hidden" name="permission" value="{{ id }}"><button name="action" value="revoke">Remove access</button></form>
+{% endfor %}
+<form method="post">{{ f.token() }}{{ f.field('email','User email',type='email',required=true) }}
+<button name="action" value="grant">Grant access</button></form>
+<h2>Users sharing their samples</h2>
+{{ f.table(['First name','Last name','Email'],incoming) }}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% import "forms.html" as f %}
+{% block content %}
+<h1>Lane {{ key }}</h1>
+<table>
+<tr><th>Sample</th><td><a href="{{ url_for('menu.view_sample',sample_id=lane.sample_id,authkey=authkey) }}">{{ lane.sample_id }}</a> · {{ lane.users_sample_name }}</td></tr>
+{% if session.is_admin %}<tr><th>Flowcell ID</th><td><a href="/new_flowcell?flowcell_id={{ lane.flowcell_id }}">{{ lane.flowcell_id }}</a></td></tr>{% endif %}
+<tr><th>Flowcell lane</th><td>{{ lane.lane_number }}</td></tr>
+<tr><th>Run folder</th><td>{{ lane.run_folder_name }}</td></tr>
+<tr><th>Run type</th><td>{{ lane.run_type }}</td></tr>
+<tr><th>Date run</th><td>{{ lane.date_run }}</td></tr>
+<tr><th>Search database</th><td>{{ mapping|select|join(' · ') if mapping else 'No mapping' }}</td></tr>
+</table>
+<h2 id="results">Results</h2>
+{% if hidden %}<p>Results for this sample are hidden.</p>
+{% elif not folder %}<p>No results available. The run folder is missing from this server.</p>
+{% elif not kinds %}<p>No result files are available for this lane.</p>
+{% else %}
+<form action="#results">
+<input type="hidden" name="lane_id" value="{{ key }}">
+{% if authkey %}<input type="hidden" name="authkey" value="{{ authkey }}">{% endif %}
+<div class="fields">
+{% if barcodes %}{{ f.select('barcode','Barcode',barcodes,selected,'All barcodes') }}{% endif %}
+<label>File type<select name="filetype"><option value="">All file types</option>
+{% for kind in kinds %}<option {% if request.args.filetype == kind %}selected{% endif %}>{{ kind }}</option>{% endfor %}
+</select></label></div>
+<button>Filter</button> <a href="{{ url_for('menu.view_lane',lane_id=key,authkey=authkey) }}#results">Clear filters</a>
+</form>
+{% for kind,items in groups|dictsort %}
+<h3>{{ kind }} ({{ items|length }})</h3>
+<table class="results"><thead><tr><th>File</th><th>Size</th><th>Folder</th></tr></thead><tbody>
+{% for item in items %}
+<tr><td><a href="{{ url_for('menu.download',lane_id=key,filename=item.relative,authkey=authkey) }}">{{ item.name }}</a></td>
+<td>{{ item.size|filesizeformat(true) }}</td><td>{{ item.directory }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}<p>No files match these filters.</p>{% endfor %}
+{% endif %}
+{% endblock %}

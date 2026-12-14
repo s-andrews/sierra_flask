@@ -11,3 +11,17 @@ table { width:100%; border-collapse:collapse; text-align:left }
 th,td { padding:.6rem; border-bottom:1px solid #ccdbe3 }
 [role=alert] { color:#972323 }
 @media(max-width:650px) { body { display:block } header,main,nav { padding:1rem } }
+body { grid-template-columns:14rem minmax(0,1fr) }
+nav a { display:block; padding:.45rem 0 }
+nav h3 { margin-bottom:.25rem }
+select,textarea { display:block; font:inherit; max-width:100%; margin:.25rem 0 1rem; padding:.45rem; border:1px solid #879faf; border-radius:.3rem }
+textarea { width:min(36rem,90%); min-height:7rem }
+input[type=checkbox] { display:inline; width:auto; margin-right:.5rem }
+fieldset,details { border:1px solid #ccdbe3; padding:1rem; margin:1rem 0; min-width:0 }
+summary { cursor:pointer; font-weight:bold }
+[role=status] { background:#e1f6ef; padding:1rem }
+.fields { display:flex; flex-wrap:wrap; gap:0 1.5rem }
+.fields input { width:auto; max-width:90% }
+.results { table-layout:fixed; overflow-wrap:anywhere }
+.results th:first-child { width:50% }
+.results th:nth-child(2) { width:6rem }

@@ -1,0 +1,93 @@
+import hmac
+import secrets
+
+from flask import Blueprint, abort, redirect, render_template, request, session, url_for
+from pymysql import MySQLError
+from pymysql.cursors import DictCursor
+from werkzeug.exceptions import BadRequest
+
+from sierra import database, settings
+
+menu = Blueprint("menu", __name__)
+
+
+def rows(sql, args=(), *, budget=False, named=False):
+    with database(budget).cursor(DictCursor if named else None) as cursor:
+        cursor.execute(sql, args or None)
+        return cursor.fetchall()
+
+
+def one(sql, *args):
+    result = rows(sql, args)
+    return result[0] if result else None
+
+
+def write(sql, *args):
+    with database().cursor() as cursor:
+        cursor.execute(sql, args)
+        return cursor.lastrowid
+
+
+def required(key):
+    value = request.form.get(key, "").strip()
+    if not value:
+        raise BadRequest(f"Please supply {key.replace('_', ' ')}.")
+    return value
+
+
+def flag(key):
+    return int(bool(request.form.get(key)))
+
+
+def admin_only():
+    if not session["is_admin"]:
+        abort(403)
+
+
+@menu.app_context_processor
+def navigation():
+    public = settings.get("PUBLIC_QUEUE") == "1"
+    token = session.setdefault("csrf", secrets.token_urlsafe())
+    return dict(public_queue=public, csrf=token)
+
+
+@menu.before_request
+def authorize():
+    if request.method == "POST":
+        token = request.form.get("csrf", "")
+        if not token or not hmac.compare_digest(token.encode(), session.get("csrf", "").encode()):
+            abort(403)
+    if request.endpoint in ("menu.password_reset", "menu.activate"):
+        return
+    if (request.endpoint in ("menu.view_lane", "menu.download", "menu.view_sample")
+            and request.args.get("authkey") and not session.get("person_id")):
+        # These handlers check the sample-specific key before returning data.
+        return
+    if not session.get("person_id"):
+        return redirect(url_for("home"))
+    person = one("SELECT is_admin FROM person WHERE id=%s", session["person_id"])
+    if not person:
+        session.clear()
+        return redirect(url_for("home"))
+    session["is_admin"] = bool(person[0])
+
+
+@menu.after_request
+def protect_shared_links(response):
+    if request.args.get("authkey"):
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@menu.errorhandler(BadRequest)
+def invalid(error):
+    return render_template("error.html", message=error.description), 400
+
+
+@menu.errorhandler(MySQLError)
+def unavailable(error):
+    return render_template("error.html", message=f"Database error {error.args[0]}. Check the record before retrying."), 503
+
+
+from . import accounts, admin, flowcells, lanes, samples, search

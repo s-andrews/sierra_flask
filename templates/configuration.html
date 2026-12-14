@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% import "forms.html" as f %}
+{% block content %}
+<h1>Configuration</h1>
+{% for table,title,headers,data in sections %}<a href="#{{ table }}">{{ title }}</a> {% endfor %}
+{% for table,title,headers,data in sections %}
+<h2 id="{{ table }}">{{ title }}</h2>
+<p><a href="/configuration/{{ table }}">Add {{ table|replace('_',' ') }}</a> or select an ID to edit.</p>
+{{ f.table(headers,data,'/configuration/' ~ table ~ '?id=') }}
+{% endfor %}
+{% endblock %}

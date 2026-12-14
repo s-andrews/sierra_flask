@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "forms.html" as f with context %}
+{% block content %}
+<h1>Flowcell {{ serial }}</h1><p>{{ title }}</p>
+{{ f.table(['Lane','Lane ID','Sample ID','Sample'],occupied,lane_column=1) }}
+{% if choices %}
+<h2>Add lane</h2>
+<form method="post">{{ f.token() }}
+<label>Lane<select name="lane_number">{% for number in free %}<option>{{ number }}</option>{% endfor %}</select></label>
+{{ f.select('sample_id','Sample',choices.items(),empty='Select sample') }}
+<button>Add lane</button></form>
+{% elif free %}<p>No available samples</p>{% else %}<p>All lanes assigned</p>{% endif %}
+{% endblock %}

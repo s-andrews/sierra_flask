@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% import "forms.html" as f with context %}
+{% block content %}
+<h1>Email Users</h1>
+<form method="post">{{ f.token() }}
+<label>Recipients<select name="which_users">{% for group in audiences %}<option>{{ group }}</option>{% endfor %}</select></label>
+{{ f.field('subject','Subject') }}
+<label>Message<textarea name="message" required></textarea></label>
+<button>Send email</button></form>
+{% endblock %}

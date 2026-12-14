@@ -10,11 +10,27 @@
 <header>
 <img src="{{ url_for('static', filename='sierra_logo.png') }}" alt="Sierra">
 {% if session.person_id %}
-<span>{{ session.first_name }} {{ session.last_name }}</span>
+<span>{% if session.is_admin %}[Admin] {% endif %}{{ session.first_name }} {{ session.last_name }}</span>
 <form method="post" action="{{ url_for('logout') }}"><button>Log out</button></form>
 {% else %}Signed out{% endif %}
 </header>
-<nav><a href="{{ url_for('home') }}">{{ 'Home' if session.person_id else 'Log in' }}</a></nav>
-<main>{% block content %}{% endblock %}</main>
+<nav>
+{% if session.person_id %}
+<a href="/">Sample Summary</a>
+<a href="/edit_sample">Add New Sample</a>
+<a href="/change_details">Change Details</a>
+<a href="/search">Search</a>
+{% if public_queue or session.is_admin %}<a href="/show_queue">Show Queue</a>{% endif %}
+{% if session.is_admin %}
+<h3>Administration</h3>
+<a href="/new_account">New User</a>
+<a href="/email_users">Email Users</a>
+<a href="/new_flowcell">New Flowcell</a>
+<a href="/configuration">Configuration</a>
+<a href="/reports">Reports</a>
+{% endif %}
+{% else %}<a href="/">Log in</a>{% endif %}
+</nav>
+<main>{% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}{% block content %}{% endblock %}</main>
 </body>
 </html>

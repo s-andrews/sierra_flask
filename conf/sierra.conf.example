@@ -8,3 +8,13 @@ BUDGET_DB_NAME sierra_budget
 BUDGET_DB_USERNAME budgetuser
 BUDGET_DB_PASSWORD
 PUBLIC_QUEUE 0
+
+# Public URL for links in password confirmation messages
+FLASK_BASE_URL http://127.0.0.1:5000
+SMTP_SERVER localhost
+SMTP_USERNAME
+SMTP_PASSWORD
+MAILS_FROM_ADDRESS sierra@example.org
+
+# Root containing the run folders
+DATA_FOLDER ~/data

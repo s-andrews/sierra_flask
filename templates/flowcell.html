@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "forms.html" as f with context %}
+{% block content %}
+<h1>New Flowcell</h1>
+<form method="post">{{ f.token() }}
+{{ f.field('serial','Serial number',required=true) }}
+<label>Run type<select name="run_type" required><option value="">Select a run type</option>
+{% for id,name,count in types %}<option value="{{ id }}">{{ name }} ({{ count }} pending lanes)</option>{% endfor %}
+</select></label><button>Create flowcell</button></form>
+<h2>Pending flowcells</h2>
+{{ f.table(['ID','Serial number','Run type','Lanes'],pending,'/new_flowcell?flowcell_id=') }}
+{% endblock %}

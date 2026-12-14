@@ -3,8 +3,12 @@ A port of the original sierra LIMS to flask
 
 ## Local development
 
-The first Flask routes cover login, logout and the home page. The dashboard
-uses the existing Sierra schema and requires only the main database.
+The signed-in menu covers sample registration, sample summaries, account details,
+sharing, search and queue visibility. Administrators can create users, email user
+groups, register flowcells, assign lanes, edit configuration and run reports.
+The sample details page is read-only. Click a lane ID on the dashboard,
+sample, search or flowcell page to view its files. Run creation remains
+outside this menu conversion.
 
 From the project root, run the following commands using the existing virtual
 environment. The copy command preserves an existing local configuration.
@@ -24,5 +28,35 @@ The host `localhost` uses `/run/mysqld/mysqld.sock`. Use `127.0.0.1` for TCP.
 Set `SIERRA_SECRET_KEY` to a private random value for persistent sessions.
 Otherwise each process generates its own key and restarting signs users out.
 
-Run `venv/bin/python -m unittest -v` for the password and session tests.
-These tests mock database access and require no live MySQL connection.
+## Configuration
+
+The main account needs the existing Sierra table privileges. In particular,
+revoking access requires DELETE on person_permission and removing instrument
+mappings requires DELETE on run_type_instrument. The application does not
+modify grants or the schema. Sample entry uses BUDGET_DB_* to read budget_codes.
+Set PUBLIC_QUEUE to 1 to allow regular users to see the public queue.
+
+Configure SMTP_SERVER, MAILS_FROM_ADDRESS and optional SMTP_USERNAME and
+SMTP_PASSWORD before sending mail. Set FLASK_BASE_URL to the externally
+reachable Flask URL for password setup links. It defaults to
+http://127.0.0.1:5000. Users created by an administrator can choose
+“Set or reset your password” on the login page and confirm via email.
+
+## Lane results
+
+Set `DATA_FOLDER` to the directory containing the run folders, for example
+`/home/ubuntu/data`. Restart Flask after changing the configuration.
+Sierra finds files under `*ligned/Project_*/Sample_*` and legacy GERALD folders
+with Summary.xml. Missing folders leave lane metadata available.
+Symlinks to result files and directories are excluded. Reports open in a
+sandbox with scripts disabled. Other data files download as attachments.
+File access follows sample permissions, including existing sample access keys.
+Only administrators can retrieve files for hidden samples.
+
+## Tests
+
+Run `venv/bin/python -m unittest -v`. Menu integration tests require
+mariadbd, mariadb-install-db, the mariadb client and the original SQL
+files in ../sierra/SQL. They use a temporary socket-only server, synthetic
+records and mocked SMTP. They skip if those tools or the SQL directory
+are missing. No development data or grants are changed.

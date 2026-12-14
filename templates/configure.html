@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "forms.html" as f with context %}
+{% block content %}
+<h1>{{ title }} · {{ 'Edit' if record else 'Add' }}</h1>
+<form method="post">{{ f.token() }}
+{% for key in fields %}
+{% if key == 'retired' %}{{ f.check(key,'Retired',record.retired) }}
+{% else %}{{ f.field(key,key|replace('_',' ')|title,record.get(key,''),'number' if key == 'lanes' else 'text') }}{% endif %}
+{% endfor %}
+{% if links %}<fieldset><legend>{{ label }}</legend>
+{% for id,name in links.items() %}<label><input type="checkbox" name="links" value="{{ id }}" {% if id in selected %}checked{% endif %}>{{ name }}</label><br>{% endfor %}
+</fieldset>{% endif %}
+<button>Save</button> <a href="/configuration">Cancel</a></form>
+{% endblock %}

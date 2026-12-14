@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% import "forms.html" as f %}
+{% block content %}
+<h1>Show Queue</h1>
+{% for name,data in groups|dictsort %}
+{% if name %}<h2>{{ name }}</h2>{% endif %}
+{{ f.table(headers,data,link) }}
+{% else %}<p>No samples in the queue</p>{% endfor %}
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% import "forms.html" as f %}
+{% block content %}
+<h1>Reports</h1>
+<form><div class="fields">
+{{ f.select('report_type','Report',[('Usage','Usage'),('Runs','Runs'),('Instruments','Instruments')],request.args.report_type) }}
+{{ f.field('from','From month',request.args.get('from',month),'month',true) }}
+{{ f.field('to','Through month',request.args.get('to',month),'month',true) }}
+</div><button>Generate report</button></form>
+{% if headers %}<h2>{{ request.args.report_type }}</h2>{{ f.table(headers,data) }}{% endif %}
+{% endblock %}

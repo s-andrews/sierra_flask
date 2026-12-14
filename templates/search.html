@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% import "forms.html" as f with context %}
+{% macro dates() %}
+{{ f.field('from','From month',type='month') }}{{ f.field('to','Through month',type='month') }}
+{% endmacro %}
+{% block content %}
+<h1>Search</h1>
+<p>Use * to match part of a name, folder or email address.</p>
+<details {% if request.args.kind in [undefined,'samples'] %}open{% endif %}><summary>Samples</summary>
+<form><div class="fields">
+{{ f.field('name','Sample name') }}{{ f.field('sample_id','Sample ID',type='number') }}{{ f.field('lane_id','Lane ID',type='number') }}
+{{ f.select('sample_type','Sample type',types,empty='Any') }}
+{{ f.select('status','Status',[('Active','Active'),('Complete','Complete')],empty='Any') }}
+{{ f.select('user','Owner',users,session.person_id if not session.is_admin else '', 'All accessible users') }}
+{{ f.select('date_type','Date filter',[('submitted','Submitted'),('accepted','Received')],empty='Any date') }}{{ dates() }}
+</div><button name="kind" value="samples">Search samples</button></form></details>
+{% if session.is_admin %}
+<details {% if request.args.kind == 'runs' %}open{% endif %}><summary>Runs</summary>
+<form><div class="fields">
+{{ f.field('name','Run folder') }}{{ f.field('flowcell_id','Flowcell ID',type='number') }}{{ f.field('run_id','Run ID',type='number') }}
+{{ f.select('run_type','Run type',runs,empty='Any') }}{{ dates() }}
+</div><button name="kind" value="runs">Search runs</button></form></details>
+<details {% if request.args.kind == 'people' %}open{% endif %}><summary>People</summary>
+<form><div class="fields">{{ f.field('first_name','First name') }}{{ f.field('last_name','Last name') }}{{ f.field('email','Email') }}</div>
+<button name="kind" value="people">Search people</button></form></details>
+{% endif %}
+{% if headers %}<h2>Results ({{ results|length }})</h2>{{ f.table(headers,results,link,lane_column=6 if request.args.kind == 'samples' else none) }}{% endif %}
+{% endblock %}
