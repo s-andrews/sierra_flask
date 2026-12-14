@@ -1,12 +1,14 @@
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import date, timedelta
+from itertools import product
 
 from flask import abort, flash, redirect, render_template, request
 from werkzeug.exceptions import BadRequest
 
 from . import admin_only, menu, one, required, rows, settings, write
 from .mail import send_mail
+from .samples import barcode_lock
 
 
 @menu.route("/new_flowcell", methods=["GET", "POST"])
@@ -44,6 +46,10 @@ def flowcell():
     return render_template("flowcell.html", groups=groups, pending=pending)
 
 
+class BarcodeClash(ValueError):
+    """A barcode combination is already in use on the selected lane."""
+
+
 def layout(key):
     cell = one("""SELECT f.serial_number,f.available_lanes,f.run_type_id,r.name,f.run_id
                 FROM flowcell f,run_type r WHERE f.id=%s AND f.run_type_id=r.id""", key)
@@ -55,7 +61,7 @@ def layout(key):
                  WHERE run.flowcell_id=%s""", key)
     occupied = rows("""SELECT lane.lane_number,lane.id,sample.id,sample.users_sample_name
                      FROM lane,sample WHERE lane.sample_id=sample.id AND lane.flowcell_id=%s
-                     ORDER BY lane.lane_number""", (key,))
+                     ORDER BY lane.lane_number,lane.id""", (key,))
     if request.method == "POST" and "remove_lane" in request.form:
         if run_id or run:
             raise BadRequest("Samples cannot be removed after a run has been created.")
@@ -67,9 +73,13 @@ def layout(key):
         write("UPDATE sample SET is_complete=0 WHERE id=%s", sample_id)
         flash(f"Sample {sample_id} removed from flowcell {serial}.")
         return redirect(f"/new_flowcell?flowcell_id={key}")
-    free = sorted(set(range(1, capacity + 1)) - {row[0] for row in occupied})
+    assignments = {number: [] for number in range(1, capacity + 1)}
+    for number, lane_id, sample_id, _ in occupied:
+        if number in assignments:
+            assignments[number].append((lane_id, sample_id))
+    default_lane = next((number for number, entries in assignments.items() if not entries), 1)
     choices = {}
-    if not run_id and not run and free:
+    if not run_id and not run:
         data = rows("""SELECT s.id,s.users_sample_name,p.first_name,p.last_name,r.name,s.lanes_required,
                      (SELECT count(*) FROM lane WHERE sample_id=s.id)
                      FROM sample s JOIN person p ON p.id=s.person_id JOIN run_type r ON r.id=s.run_type_id
@@ -80,14 +90,82 @@ def layout(key):
     if request.method == "POST":
         number = request.form.get("lane_number", type=int)
         sample = request.form.get("sample_id", type=int)
-        if number not in free or sample not in choices:
-            raise BadRequest("That lane or sample is unavailable.")
+        try:
+            if number not in assignments or sample not in choices:
+                raise BadRequest("That lane or sample is unavailable.")
+            entries = assignments[number]
+            if entries:
+                snapshot = ",".join(str(lane_id) for lane_id, _ in entries)
+                if request.form.get("confirmed_assignments") != snapshot:
+                    raise BadRequest("Confirm the current lane assignments before adding another sample.")
+            assign_sample(key, number, sample, [sid for _, sid in entries])
+        except BarcodeClash as error:
+            flash(f"Barcode clash on lane {number}. {error} Sample {sample} was not added.", "error")
+        except BadRequest as error:
+            subject = f"Sample {sample}" if sample else "The sample"
+            destination = f" to lane {number}" if number else ""
+            flash(f"{subject} was not added{destination}. {error.description}", "error")
+        return redirect(f"/new_flowcell?flowcell_id={key}")
+    return render_template("layout.html", serial=serial, title=title, occupied=occupied, choices=choices,
+                           assignments=assignments, default_lane=default_lane, key=key, run=run, run_id=run_id)
+
+
+def assign_sample(key, number, sample, occupants):
+    if sample in occupants:
+        raise BadRequest("This sample is already assigned to that lane.")
+    sample_ids = [*occupants, sample]
+    with ExitStack() as locks:
+        # Keep barcode edits and sheet replacements out of the check/insert window.
+        for sid in sorted(sample_ids):
+            locks.enter_context(barcode_lock(sid))
+        if occupants:
+            validate_lane_barcodes(sample_ids)
         write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,%s)", key, sample, number)
         write("""UPDATE sample SET is_complete=1 WHERE id=%s AND lanes_required=
                  (SELECT count(*) FROM lane WHERE sample_id=%s)""", sample, sample)
-        return redirect(f"/new_flowcell?flowcell_id={key}")
-    return render_template("layout.html", serial=serial, title=title, occupied=occupied, choices=choices,
-                           free=free, key=key, run=run, run_id=run_id)
+
+
+def validate_lane_barcodes(sample_ids):
+    placeholders = ",".join(["%s"] * len(sample_ids))
+    data = rows(f"""SELECT sample_id,5_prime_barcode,3_prime_barcode FROM barcode
+                    WHERE sample_id IN ({placeholders})""", sample_ids)
+    codes = defaultdict(list)
+    for sid, first, second in data:
+        codes[sid].append((first, second))
+
+    lengths = None
+    seen = {}
+    for sid in sample_ids:
+        if not codes[sid]:
+            raise BadRequest(f"Sample {sid} has no barcodes. A shared lane requires barcodes for every sample.")
+        for first, second in codes[sid]:
+            # A colon separates alternatives in the same barcode field.
+            left = (first or "").strip().upper().split(":")
+            right = (second or "").strip().upper().split(":")
+            if not all(left) or (len(right) > 1 and not all(right)):
+                raise BadRequest(f"Sample {sid} has an incomplete barcode entry.")
+            for pair in product(left, right):
+                sizes = tuple(map(len, pair))
+                if lengths is None:
+                    lengths = sizes
+                elif bool(sizes[1]) != bool(lengths[1]):
+                    existing, incoming = ("double", "single") if lengths[1] else ("single", "double")
+                    raise BadRequest(
+                        "Single and double barcodes cannot share a lane. "
+                        f"The lane uses {existing} barcodes and sample {sid} uses {incoming} barcodes."
+                    )
+                elif sizes != lengths:
+                    differences = [
+                        f"{field} barcode length in the lane is {lengths[i]} bp. "
+                        f"Sample {sid} has {sizes[i]} bp ({pair[i]})."
+                        for i, field in enumerate(("First", "Second")) if sizes[i] != lengths[i]
+                    ]
+                    raise BadRequest("Samples sharing a lane must have barcode sequences of the same length. "
+                                     + " ".join(differences))
+                if pair in seen and seen[pair] != sid:
+                    sequence = " / ".join(filter(None, pair))
+                    raise BarcodeClash(f"Samples {seen[pair]} and {sid} both use {sequence}.")
+                seen[pair] = sid
 
 
 @contextmanager
@@ -121,9 +199,9 @@ def create_run():
         serial, capacity, title, run_type, run_id = cell
         if run_id or one("SELECT id FROM run WHERE flowcell_id=%s", key):
             raise BadRequest("This flowcell already has a run.")
-        samples = rows("""SELECT sample_id,sample.users_sample_name,person.email,person.first_name,person.last_name
+        samples = rows("""SELECT sample_id,sample.users_sample_name,person.email,person.first_name,person.last_name,lane.lane_number
                         FROM lane,sample,person WHERE lane.flowcell_id=%s AND lane.sample_id=sample.id
-                        AND sample.person_id=person.id ORDER BY lane.lane_number""", (key,))
+                        AND sample.person_id=person.id ORDER BY lane.lane_number,lane.id""", (key,))
         if not samples:
             raise BadRequest("Assign at least one sample before creating a run.")
         machines = rows("""SELECT instrument.id,instrument.serial_number,instrument.description
@@ -138,7 +216,7 @@ def create_run():
             first = machines[0][1] if machines else ""
             folder = f"{today:%y%m%d}_{first or ''}_0001_{serial}"
             return render_template("new_run.html", key=key, serial=serial, capacity=capacity,
-                                   assigned=len(samples), title=title, machines=options,
+                                   assigned=len({row[5] for row in samples}), title=title, machines=options,
                                    today=today, tomorrow=tomorrow, folder=folder)
 
         machine = request.form.get("machine_id", type=int)
@@ -165,7 +243,7 @@ def create_run():
 def notify_run(key, title, samples):
     observers = set(settings.get("NOTIFY_ABOUT_RUNS", []))
     grouped = defaultdict(list)
-    for sample_id, name, email, first, last in samples:
+    for sample_id, name, email, first, last, _ in samples:
         label = f"Sample {sample_id} {name}"
         if email and email not in observers:
             grouped[email].append(label)

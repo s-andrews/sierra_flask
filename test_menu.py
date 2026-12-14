@@ -15,7 +15,7 @@ from unittest.mock import patch
 import pymysql
 
 from app import app, settings
-from menu import one, write
+from menu import one, rows, write
 
 SQL = Path(__file__).resolve().parent.parent / "sierra/SQL"
 AVAILABLE = all(shutil.which(cmd) for cmd in ("mariadbd", "mariadb-install-db", "mariadb"))
@@ -704,3 +704,96 @@ class MenuTests(unittest.TestCase):
             self.assertIn(included, results)
             self.assertNotIn(excluded, results)
             self.assertNotIn("DifferentOwner", results)
+
+    def test_shared_lane(self):
+        def make_sample(label, pairs):
+            with app.app_context():
+                key = write("""INSERT INTO sample (person_id,users_sample_name,run_type_id,lanes_required,
+                            passed_qc_date) VALUES (2,%s,1,1,NOW())""", label)
+                for first, second in pairs:
+                    write("""INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode)
+                             VALUES (%s,%s,%s)""", key, first, second)
+                return key
+
+        first = make_sample("Primary", [("AA", "CC")])
+        second = make_sample("Additional", [("AA", "GG")])
+        third = make_sample("Third", [("TT", "GG"), ("CC", "TT")])
+        other = make_sample("Other lane", [])
+        layout = self.submit("/new_flowcell", serial="SharedTest", run_type=1)
+        cell = int(layout.split("=")[1])
+
+        def assignments():
+            with app.app_context():
+                return list(rows("SELECT id,sample_id FROM lane WHERE flowcell_id=%s AND lane_number=1 ORDER BY id", (cell,)))
+
+        def rejected(key, message, confirmed, *, clash=False):
+            before = assignments()
+            response = self.client.post(layout, data=dict(lane_number=1, sample_id=key, csrf="test",
+                                                          confirmed_assignments=confirmed))
+            self.assertEqual(response.location, layout)
+            response = self.client.get(layout)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b'role="alert"', response.data)
+            self.assertIn(b'id="assign-sample"', response.data)
+            self.assertNotIn(b'role="alert"', self.client.get(layout).data)
+            if clash:
+                self.assertIn(b'Barcode clash on lane 1', response.data)
+            else:
+                self.assertIn(f"Sample {key} was not added to lane 1.", response.get_data(as_text=True))
+            self.assertIn(message, response.get_data(as_text=True))
+            self.assertEqual(assignments(), before)
+            with app.app_context():
+                self.assertEqual(one("SELECT is_complete FROM sample WHERE id=%s", key), (0,))
+
+        self.submit(layout, lane_number=1, sample_id=first)
+        page = self.client.get(layout).get_data(as_text=True)
+        self.assertIn('value="2" data-assignments="" selected', page)
+        self.submit(layout, lane_number=2, sample_id=other)
+        lane_id = assignments()[0][0]
+        page = self.client.get(layout).get_data(as_text=True)
+        self.assertIn(f'value="1" data-assignments="{lane_id}" selected', page)
+        self.assertNotIn("All lanes assigned", page)
+        rejected(second, "Confirm", "")
+        self.submit(layout, lane_number=1, sample_id=second, confirmed_assignments=lane_id)
+        rejected(third, "Confirm", lane_id)
+        current = ",".join(str(key) for key, _ in assignments())
+        for label, pairs, message in [
+            ("None", [], "no barcodes"),
+            ("First length", [("G", "GG")], "First barcode length in the lane is 2 bp"),
+            ("Second length", [("GG", "C")], "Second barcode length in the lane is 2 bp"),
+            ("Single", [("GG", None)], "Single and double barcodes"),
+        ]:
+            rejected(make_sample(label, pairs), message, current)
+        for pair, sequence in [(("aa", "cc"), "AA / CC"), (("AA", "GG"), "AA / GG"),
+                               (("TT:AA", "GG"), "AA / GG")]:
+            rejected(make_sample("Conflict", [pair]), sequence, current, clash=True)
+        self.submit(layout, lane_number=1, sample_id=third, confirmed_assignments=current)
+        self.assertEqual([sid for _, sid in assignments()], [first, second, third])
+        self.submit(layout, remove_lane=lane_id)
+        self.assertEqual([sid for _, sid in assignments()], [second, third])
+        with app.app_context():
+            self.assertEqual(one("SELECT is_complete FROM sample WHERE id=%s", first), (0,))
+
+    def test_single_barcode_lengths_with_different_row_counts(self):
+        with app.app_context():
+            cell = write("INSERT INTO flowcell (serial_number,run_type_id,available_lanes) VALUES ('Lengths',1,1)")
+            ids = []
+            for codes in (["AAAA","CCCC"], ["GGGGGG"], ["TTTT"]):
+                sid = write("""INSERT INTO sample (person_id,users_sample_name,run_type_id,lanes_required,
+                            passed_qc_date) VALUES (2,'Lengths',1,1,NOW())""")
+                ids.append(sid)
+                for code in codes:
+                    write("INSERT INTO barcode (sample_id,5_prime_barcode) VALUES (%s,%s)", sid, code)
+        layout = f"/new_flowcell?flowcell_id={cell}"
+        self.submit(layout, lane_number=1, sample_id=ids[0])
+        with app.app_context():
+            lane = one("SELECT id FROM lane WHERE flowcell_id=%s", cell)[0]
+        self.submit(layout, lane_number=1, sample_id=ids[1], confirmed_assignments=lane)
+        page = self.client.get(layout).get_data(as_text=True)
+        self.assertIn("Samples sharing a lane must have barcode sequences of the same length.", page)
+        self.assertIn("First barcode length in the lane is 4 bp.", page)
+        self.assertIn(f"Sample {ids[1]} has 6 bp", page)
+        self.submit(layout, lane_number=1, sample_id=ids[2], confirmed_assignments=lane)
+        with app.app_context():
+            assigned = rows("SELECT sample_id FROM lane WHERE flowcell_id=%s ORDER BY id", (cell,))
+            self.assertEqual([sid for sid, in assigned], [ids[0], ids[2]])

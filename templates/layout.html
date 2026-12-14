@@ -12,7 +12,7 @@
 <tr>
 <td>{{ number }}</td><td>{{ lane_id }}</td><td>{{ sample_id }}</td><td>{{ name }}</td>
 <td><form method="post">{{ f.token() }}
-<button name="remove_lane" value="{{ lane_id }}" aria-label="Remove sample from lane {{ number }}">Remove</button>
+<button name="remove_lane" value="{{ lane_id }}" aria-label="Remove sample {{ sample_id }} from lane {{ number }}">Remove</button>
 </form></td>
 </tr>
 {% else %}
@@ -34,11 +34,34 @@
 </form>
 {% endif %}
 {% if choices %}
-<h2>Add lane</h2>
-<form method="post">{{ f.token() }}
-<label>Lane<select name="lane_number">{% for number in free %}<option>{{ number }}</option>{% endfor %}</select></label>
-{{ f.select('sample_id','Sample',choices.items(),empty='Select sample') }}
-<button>Add lane</button></form>
-{% elif free %}<p>No available samples</p>{% else %}<p>All lanes assigned</p>{% endif %}
+<h2>Add sample to lane</h2>
+<form id="assign-sample" method="post">{{ f.token() }}
+<input type="hidden" name="confirmed_assignments" value="">
+<label>Lane<select name="lane_number">
+{% for number, entries in assignments.items() %}
+<option value="{{ number }}" data-assignments="{{ entries|map(attribute=0)|join(',') }}"{% if number == default_lane %} selected{% endif %}>
+{{ number }} · {% if entries %}{{ entries|length }} sample{{ 's' if entries|length != 1 else '' }}{% else %}Empty{% endif %}
+</option>
+{% endfor %}
+</select></label>
+<label>Sample<select name="sample_id" required>
+<option value="">Select sample</option>
+{% for id, label in choices.items() %}<option value="{{ id }}">{{ label }}</option>{% endfor %}
+</select></label>
+<button>Add sample</button></form>
+<script>
+document.getElementById('assign-sample').addEventListener('submit', event => {
+    const fields = event.currentTarget.elements;
+    const assignments = fields.lane_number.selectedOptions[0].dataset.assignments;
+    fields.confirmed_assignments.value = '';
+    if (!assignments) return;
+    if (!window.confirm('You are adding multiple samples to the same lane - are you sure you want to do this')) {
+        event.preventDefault();
+        return;
+    }
+    fields.confirmed_assignments.value = assignments;
+});
+</script>
+{% else %}<p>No available samples</p>{% endif %}
 {% endif %}
 {% endblock %}

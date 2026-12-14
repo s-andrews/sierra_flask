@@ -36,7 +36,11 @@
 {% else %}<a href="/">Log in</a>{% endif %}
 </nav>
 {% endif %}
-<main>{% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}{% block content %}{% endblock %}
+<main>
+{% for category, message in get_flashed_messages(with_categories=true) %}
+<p class="flash" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</p>
+{% endfor %}
+{% block content %}{% endblock %}
 {% if auth_page and request.endpoint not in ('home','login') %}<p><a href="/">Back to login</a></p>{% endif %}
 </main>
 </body>

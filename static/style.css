@@ -26,6 +26,7 @@ input[type=checkbox] { display:inline; width:auto; margin-right:.5rem }
 fieldset,details { border:1px solid #ccdbe3; padding:1rem; margin:1rem 0; min-width:0 }
 summary { cursor:pointer; font-weight:bold }
 [role=status] { background:#e1f6ef; padding:1rem }
+.flash[role=alert] { background:#fbe3e3; border-left:4px solid #b52e2e; padding:1rem }
 .fields { display:flex; flex-wrap:wrap; gap:0 1.5rem }
 .fields input { width:auto; max-width:90% }
 .lane-details, .sample-details { width:auto; overflow-wrap:anywhere }
