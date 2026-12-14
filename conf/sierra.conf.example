@@ -1,0 +1,10 @@
+# Whitespace-separated Sierra settings. A blank value means an empty password.
+DB_SERVER localhost
+DB_NAME sierra
+DB_USERNAME sierrauser
+DB_PASSWORD
+BUDGET_DB_SERVER localhost
+BUDGET_DB_NAME sierra_budget
+BUDGET_DB_USERNAME budgetuser
+BUDGET_DB_PASSWORD
+PUBLIC_QUEUE 0

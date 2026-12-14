@@ -1,0 +1,13 @@
+body { margin:0; font:1rem/1.5 system-ui,sans-serif; color:#19344a; display:grid; grid-template-columns:12rem minmax(0,1fr); grid-template-rows:auto 1fr; min-height:100vh }
+header { grid-column:1/-1; display:flex; align-items:center; gap:1rem; padding:.6rem 2rem; border-bottom:1px solid #ccdbe3 }
+img { max-height:3rem; max-width:35%; margin-right:auto }
+nav,th { background:#edf4f8 }
+nav,main { padding:1rem 2rem; overflow:auto }
+a { color:#145b82 }
+input,button { font:inherit; border:1px solid #879faf; border-radius:.3rem; padding:.45rem .8rem }
+input { display:block; margin:.25rem 0 1rem; width:min(20rem,90%) }
+button { background:#145b82; color:white; cursor:pointer }
+table { width:100%; border-collapse:collapse; text-align:left }
+th,td { padding:.6rem; border-bottom:1px solid #ccdbe3 }
+[role=alert] { color:#972323 }
+@media(max-width:650px) { body { display:block } header,main,nav { padding:1rem } }

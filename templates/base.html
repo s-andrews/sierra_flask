@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sierra LIMS</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+<img src="{{ url_for('static', filename='sierra_logo.png') }}" alt="Sierra">
+{% if session.person_id %}
+<span>{{ session.first_name }} {{ session.last_name }}</span>
+<form method="post" action="{{ url_for('logout') }}"><button>Log out</button></form>
+{% else %}Signed out{% endif %}
+</header>
+<nav><a href="{{ url_for('home') }}">{{ 'Home' if session.person_id else 'Log in' }}</a></nav>
+<main>{% block content %}{% endblock %}</main>
+</body>
+</html>
