@@ -1,11 +1,13 @@
+import calendar
+import csv
+import io
 from datetime import date
 
-from flask import abort, flash, redirect, render_template, request
+from flask import Response, abort, flash, redirect, render_template, request
 from werkzeug.exceptions import BadRequest
 
 from . import admin_only, flag, menu, one, required, rows, write
 from .mail import send_mail
-from .search import months
 
 AUDIENCES = {
     "Users active in the last year": """SELECT DISTINCT person.email FROM person,sample
@@ -134,8 +136,11 @@ REPORTS = {
 
 def usage(period):
     data = rows("""SELECT sample.id,sample.users_sample_name,sample.sample_type_id,run_type.name,
-                instrument.description,sample.submitted_date,sample.received_date,sample.passed_individual_qc_date,
-                sample.passed_qc_date,run.date,person.first_name,person.last_name,person.email,sample.budget_code
+                instrument.description,DATE_FORMAT(sample.submitted_date,'%%e %%b %%Y'),
+                DATE_FORMAT(sample.received_date,'%%e %%b %%Y'),
+                DATE_FORMAT(sample.passed_individual_qc_date,'%%e %%b %%Y'),
+                DATE_FORMAT(sample.passed_qc_date,'%%e %%b %%Y'),
+                DATE_FORMAT(run.date,'%%e %%b %%Y'),person.first_name,person.last_name,person.email,sample.budget_code
                 FROM run,instrument,flowcell,lane,sample,run_type,person WHERE run.date >= %s AND run.date < %s
                 AND run.flowcell_id=flowcell.id AND flowcell.run_type_id=run_type.id AND flowcell.id=lane.flowcell_id
                 AND lane.sample_id=sample.id AND sample.person_id=person.id AND instrument.id=run.instrument_id
@@ -153,18 +158,58 @@ def usage(period):
     return list(grouped.values())
 
 
+def report_month(key, default):
+    try:
+        if key in request.args:  # Existing bookmarked reports use YYYY-MM.
+            return date.fromisoformat(request.args[key] + "-01")
+        return date(int(request.args.get(key + "_year", default.year)),
+                    int(request.args.get(key + "_month", default.month)), 1)
+    except ValueError:
+        raise BadRequest("Select a valid month and year.") from None
+
+
+def csv_cell(value):
+    # Keep user-entered text from being interpreted as a spreadsheet formula.
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def report_csv(filename, headers, data):
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(headers)
+    for row in data:
+        writer.writerow(map(csv_cell, row))
+    return Response(output.getvalue(), mimetype="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "private, no-store",
+    })
+
+
 @menu.get("/reports")
 def reports():
     admin_only()
+    today = date.today().replace(day=1)
+    start = report_month("from", today)
+    end = report_month("to", today)
+    if start > end or end == date.max.replace(day=1):
+        raise BadRequest("Select a valid range of months.")
+    # Use the first day of the following month as the exclusive upper bound.
+    period = (start, date(end.year + (end.month == 12), end.month % 12 + 1, 1))
     kind = request.args.get("report_type")
     headers, data = [], []
     if kind == "Usage":
         headers = ["Sample", "Type", "Run type", "Lanes", "Submitted", "Received", "Individual QC",
                    "Passed QC", "Last run", "Owner", "Email", "Budget"]
-        data = usage(months())
+        data = usage(period)
     elif kind in REPORTS:
         headers, sql = REPORTS[kind]
-        data = rows(sql, months())
+        data = rows(sql, period)
     elif kind:
         abort(400)
-    return render_template("reports.html", headers=headers, data=data, month=date.today().strftime("%Y-%m"))
+    if headers and request.args.get("format") == "csv":
+        filename = f"sierra-{kind.lower()}-{start:%Y-%m}-to-{end:%Y-%m}.csv"
+        return report_csv(filename, headers, data)
+    return render_template("reports.html", headers=headers, data=data, start=start, end=end,
+                           months=calendar.month_name, years=range(max(today.year, end.year), min(2009, start.year) - 1, -1))

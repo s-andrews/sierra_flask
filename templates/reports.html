@@ -1,11 +1,31 @@
 {% extends "base.html" %}
 {% import "forms.html" as f %}
+{% macro month_picker(key, label, selected) %}
+<fieldset class="month-picker">
+<legend>{{ label }}</legend>
+<select name="{{ key }}_month" aria-label="{{ label }}">
+{% for number in range(1, 13) %}
+<option value="{{ number }}"{% if selected.month == number %} selected{% endif %}>{{ months[number] }}</option>
+{% endfor %}
+</select>
+<select name="{{ key }}_year" aria-label="{{ key|capitalize }} year">
+{% for year in years %}
+<option value="{{ year }}"{% if selected.year == year %} selected{% endif %}>{{ year }}</option>
+{% endfor %}
+</select>
+</fieldset>
+{% endmacro %}
 {% block content %}
 <h1>Reports</h1>
 <form><div class="fields">
 {{ f.select('report_type','Report',[('Usage','Usage'),('Runs','Runs'),('Instruments','Instruments')],request.args.report_type) }}
-{{ f.field('from','From month',request.args.get('from',month),'month',true) }}
-{{ f.field('to','Through month',request.args.get('to',month),'month',true) }}
+{{ month_picker('from', 'From month', start) }}
+{{ month_picker('to', 'To month', end) }}
 </div><button>Generate report</button></form>
-{% if headers %}<h2>{{ request.args.report_type }}</h2>{{ f.table(headers,data) }}{% endif %}
+{% if headers %}
+<h2>{{ request.args.report_type }}</h2>
+<p><a class="id-button" href="{{ url_for('menu.reports', report_type=request.args.report_type,
+    from_year=start.year, from_month=start.month, to_year=end.year, to_month=end.month, format='csv') }}">Download CSV</a></p>
+{{ f.table(headers,data) }}
+{% endif %}
 {% endblock %}

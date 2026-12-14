@@ -6,17 +6,6 @@ from werkzeug.exceptions import BadRequest
 from . import admin_only, database, menu, rows, settings
 
 
-def months():
-    try:
-        start = date.fromisoformat(request.args["from"] + "-01")
-        end = date.fromisoformat(request.args["to"] + "-01")
-        if start > end:
-            raise ValueError
-        return start, date(end.year + (end.month == 12), end.month % 12 + 1, 1)
-    except (KeyError, ValueError):
-        raise BadRequest("Select a valid range of months.") from None
-
-
 def owners():
     if session["is_admin"]:
         people = rows("SELECT id,first_name,last_name FROM person ORDER BY last_name,first_name DESC")

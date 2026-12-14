@@ -1,4 +1,6 @@
 """Exercise the menu on a private, socket-only MariaDB with synthetic records."""
+import csv
+import html
 import io
 from datetime import date, timedelta
 import re
@@ -638,3 +640,48 @@ class MenuTests(unittest.TestCase):
         self.submit("/remove_authkey", **data)
         self.assertEqual(guest.get(shared).status_code, 403)
         self.assertNotIn(token.encode(), self.client.get(url).data)
+
+    def test_report_month_selectors(self):
+        with patch("menu.admin.date", wraps=date) as clock:
+            clock.today.return_value = date(2024, 2, 29)
+            clock.max = date.max
+            page = self.client.get("/reports").data
+        self.assertIn(b"From month", page)
+        self.assertIn(b"To month", page)
+        self.assertEqual(page.count(b'value="2" selected>February'), 2)
+        self.assertEqual(page.count(b'value="2024" selected>'), 2)
+        with patch("menu.admin.usage", return_value=[]) as usage:
+            page = self.client.get("/reports?report_type=Usage&from_month=11&from_year=2024&to_month=12&to_year=2024")
+            usage.assert_called_once_with((date(2024, 11, 1), date(2025, 1, 1)))
+            self.assertIn(b'value="12" selected>December', page.data)
+            self.assertEqual(self.client.get("/reports?report_type=Usage&from=2024-12&to=2024-11").status_code, 400)
+
+    def test_report_csv(self):
+        with app.app_context():
+            instrument = write("INSERT INTO instrument (description) VALUES ('Test, instrument')")
+            cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (1,2)")
+            run = write("INSERT INTO run (flowcell_id,instrument_id,date) VALUES (%s,%s,'2026-12-14 15:45:00')",
+                        cell, instrument)
+            write("UPDATE flowcell SET run_id=%s WHERE id=%s", run, cell)
+            for name in ("Control", "Report, test"):
+                sample = write("""INSERT INTO sample (person_id,users_sample_name,submitted_date,received_date,
+                               passed_individual_qc_date,passed_qc_date) VALUES (2,%s,'2026-12-01 01:23:45',
+                               '2026-12-02','2026-12-03','2026-12-04')""", name)
+                write("INSERT INTO lane (flowcell_id,sample_id) VALUES (%s,%s)", cell, sample)
+        self.assertNotIn(b"Download CSV", self.client.get("/reports").data)
+        for kind in ("Usage", "Runs", "Instruments"):
+            page = self.client.get(f"/reports?report_type={kind}&from=2026-12&to=2026-12").get_data(as_text=True)
+            link = html.unescape(re.search(r'href="([^"]+)">Download CSV', page)[1])
+            response = self.client.get(link)
+            self.assertEqual(response.mimetype, "text/csv")
+            self.assertIn(f"{kind.lower()}-2026-12-to-2026-12.csv", response.headers["Content-Disposition"])
+            records = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
+            self.assertEqual(len(records), page.count("<tr>"))
+            if kind == "Usage":
+                dates = ["1 Dec 2026", "2 Dec 2026", "3 Dec 2026", "4 Dec 2026", "14 Dec 2026"]
+                self.assertEqual(next(row for row in records if "Report, test" in row[0])[4:9], dates)
+                for day in dates:
+                    self.assertIn(day, page)
+                self.assertNotIn("15:45:00", page)
+        self.sign_in(2)
+        self.assertEqual(self.client.get(link).status_code, 403)
