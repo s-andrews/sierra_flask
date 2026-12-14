@@ -152,10 +152,11 @@ def view_sample():
     key = request.args.get("sample_id", type=int)
     sample = sample_record(key)
     details = rows("""SELECT concat_ws(' ',p.first_name,p.last_name),t.name,r.name,a.name,s.lanes_required,
-                    s.submitted_date,s.received_date,s.passed_qc_date
+                    DATE_FORMAT(s.submitted_date,'%%e %%b %%Y'),DATE_FORMAT(s.received_date,'%%e %%b %%Y'),
+                    DATE_FORMAT(s.passed_qc_date,'%%e %%b %%Y')
                     FROM sample s JOIN person p ON p.id=s.person_id LEFT JOIN sample_type t ON t.id=s.sample_type_id
                     LEFT JOIN run_type r ON r.id=s.run_type_id LEFT JOIN adapter a ON a.id=s.adapter_id WHERE s.id=%s""", (key,))
-    notes = rows("SELECT date,note FROM sample_note WHERE sample_id=%s ORDER BY date", (key,))
+    notes = rows("SELECT DATE_FORMAT(date,'%%e %%b %%Y'),note FROM sample_note WHERE sample_id=%s ORDER BY date", (key,))
     codes = rows("SELECT name,5_prime_barcode,3_prime_barcode FROM barcode WHERE sample_id=%s", (key,))
     lanes = rows("SELECT id,flowcell_id,lane_number FROM lane WHERE sample_id=%s", (key,))
     return render_template("view_sample.html", sample=sample, details=details, notes=notes, codes=codes, lanes=lanes)

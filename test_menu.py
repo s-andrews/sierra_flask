@@ -155,7 +155,17 @@ class MenuTests(unittest.TestCase):
                           barcode_file=(io.BytesIO(b"test\tACGT\n"), "test.tsv"))
         self.assertEqual(self.client.get(url).status_code, 200)
         key = int(url.split("=")[-1])
-        self.assertIn(b"ACGT", self.client.get(f"/view_sample?sample_id={key}").data)
+        with app.app_context():
+            write("UPDATE sample SET submitted_date='2026-12-14 10:15:00' WHERE id=%s", key)
+            write("UPDATE sample_note SET date='2026-12-15 11:30:00' WHERE sample_id=%s", key)
+        page = self.client.get(f"/view_sample?sample_id={key}").data
+        self.assertIn(b"14 Dec 2026", page)
+        self.assertIn(b"15 Dec 2026", page)
+        self.assertNotIn(b"10:15:00", page)
+        self.assertNotIn(b"11:30:00", page)
+        self.assertIn(b'<details class="file-group">', page)
+        self.assertIn(b"<summary><h3>Barcodes (1)</h3></summary>", page)
+        self.assertIn(b"ACGT", page)
         self.assertIn(b"Example", self.client.get("/search?kind=samples&name=Ex*").data)
         self.submit("/change_details", action="grant", email="user1@example.org")
         with app.app_context():

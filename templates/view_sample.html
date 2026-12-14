@@ -4,6 +4,9 @@
 <h1>Sample {{ sample.id }} · {{ sample.users_sample_name }}</h1>
 {{ f.table(['Owner','Sample type','Run type','Adapter','Requested lanes','Submitted','Received','Passed QC'], details) }}
 <h2>Lanes</h2>{{ f.table(['ID','Flowcell ID','Lane number'],lanes,lane_column=0,lane_buttons=true) }}
-<h2>Barcodes</h2>{{ f.table(['Name','First','Second'],codes) }}
+<details class="file-group" id="barcodes">
+<summary><h3>Barcodes ({{ codes|length }})</h3></summary>
+{{ f.table(['Name','First','Second'],codes) }}
+</details>
 <h2>Notes</h2>{{ f.table(['Date','Note'],notes) }}
 {% endblock %}

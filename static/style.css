@@ -28,11 +28,15 @@ summary { cursor:pointer; font-weight:bold }
 [role=status] { background:#e1f6ef; padding:1rem }
 .fields { display:flex; flex-wrap:wrap; gap:0 1.5rem }
 .fields input { width:auto; max-width:90% }
+.lane-details { width:auto; overflow-wrap:anywhere }
 .results { table-layout:fixed; overflow-wrap:anywhere }
 .results th:first-child { width:50% }
 .results th:nth-child(2) { width:6rem }
+#barcodes td:nth-child(2), #barcodes td:nth-child(3),
 .results td:first-child, .results td:last-child {
   font-family:ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+.results td:first-child, .results td:last-child {
   font-size:.875rem;
 }
 .sample-form { max-width:36rem }
@@ -49,3 +53,17 @@ summary { cursor:pointer; font-weight:bold }
 .auth-page main { grid-column:1/-1; text-align:center }
 .auth-page form { width:min(100%,20rem); margin-inline:auto }
 .auth-page input { width:100%; box-sizing:border-box }
+
+.file-group { padding:0; margin:.6rem 0 }
+.file-group summary {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:1rem; padding:.65rem 1rem; background:#edf4f8;
+}
+.file-group summary::-webkit-details-marker { display:none }
+.file-group summary:hover, .file-group summary:focus-visible { background:#dbeaf3 }
+.file-group h3 { margin:0 }
+.file-group summary::after {
+  content:""; flex:none; width:.5rem; height:.5rem;
+  border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(-45deg);
+}
+.file-group[open] summary::after { transform:rotate(45deg) }
