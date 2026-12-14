@@ -21,23 +21,27 @@ def flowcell():
     if request.method == "POST":
         serial = required("serial")
         run_type = request.form.get("run_type", type=int)
-        run = one("SELECT lanes FROM run_type WHERE id=%s AND NOT retired", run_type)
-        if not run or not run[0]:
-            raise BadRequest("Select an active run type.")
+        run = one("SELECT lanes FROM run_type WHERE id=%s", run_type)
+        if not run or not run[0] or run[0] < 1:
+            raise BadRequest("Select a valid run type with at least one lane.")
         if one("SELECT id FROM flowcell WHERE serial_number=%s", serial):
             raise BadRequest("That serial number is already registered.")
         key = write("INSERT INTO flowcell (serial_number,run_type_id,available_lanes) VALUES (%s,%s,%s)",
                     serial, run_type, run[0])
         flash("Flowcell created.")
         return redirect(f"/new_flowcell?flowcell_id={key}")
-    types = rows("""SELECT r.id,r.name,coalesce(sum(s.lanes_required -
-                 (SELECT count(*) FROM lane WHERE sample_id=s.id)),0)
+    types = rows("""SELECT r.id,r.name,r.retired,coalesce(sum(greatest(0,s.lanes_required -
+                 (SELECT count(*) FROM lane WHERE sample_id=s.id))),0)
                  FROM run_type r LEFT JOIN sample s ON s.run_type_id=r.id AND s.is_complete=0
                  AND s.received_date IS NOT NULL AND s.passed_qc_date IS NOT NULL
-                 WHERE NOT r.retired GROUP BY r.id,r.name ORDER BY r.name""")
+                 GROUP BY r.id,r.name,r.retired ORDER BY r.name""")
+    groups = {"Waiting samples": [], "Other active run types": [], "Other retired run types": []}
+    for type_id, name, retired, count in types:
+        group = "Waiting samples" if count else "Other retired run types" if retired else "Other active run types"
+        groups[group].append((type_id, name, retired, count))
     pending = rows("""SELECT f.id,f.serial_number,r.name,f.available_lanes FROM flowcell f,run_type r
                     WHERE f.run_type_id=r.id AND f.run_id IS NULL ORDER BY f.id DESC""")
-    return render_template("flowcell.html", types=types, pending=pending)
+    return render_template("flowcell.html", groups=groups, pending=pending)
 
 
 def layout(key):

@@ -5,7 +5,13 @@
 <form method="post">{{ f.token() }}
 {{ f.field('serial','Serial number',required=true) }}
 <label>Run type<select name="run_type" required><option value="">Select a run type</option>
-{% for id,name,count in types %}<option value="{{ id }}">{{ name }} ({{ count }} pending lanes)</option>{% endfor %}
+{% for label, types in groups.items() %}
+<optgroup label="{{ label }}">
+{% for id, name, retired, count in types %}
+<option value="{{ id }}">{{ name }}{% if count %} ({{ count }} pending lane{{ 's' if count != 1 else '' }}){% if retired %} [Retired]{% endif %}{% endif %}</option>
+{% endfor %}
+</optgroup>
+{% endfor %}
 </select></label><button>Create flowcell</button></form>
 <h2>Pending flowcells</h2>
 {{ f.table(['ID','Serial number','Run type','Lanes'],pending,'/new_flowcell?flowcell_id=') }}

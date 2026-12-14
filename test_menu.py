@@ -274,6 +274,11 @@ class MenuTests(unittest.TestCase):
             html = self.client.get("/show_queue").get_data(as_text=True)
             row = html.split(f'<tr id="sample-{key}"')[1].split("</tr>")[0]
             self.assertIn(f'class="queue-{status}"', row)
+            self.assertIn("<th>Lanes run</th>", html)
+            self.assertNotIn("<th>Requested</th>", html)
+            self.assertNotIn("<th>QC lane</th>", html)
+            self.assertEqual(row.count("<td>"), 8)
+            self.assertIn("<td>0/1</td>", row)
             return re.findall(r'<button name="action" value="([^"]+)">([^<]+)</button>', row)
 
         def state():
@@ -430,3 +435,23 @@ class MenuTests(unittest.TestCase):
         self.submit(link)
         self.assertEqual(self.client.post("/process_login", data=credentials).status_code, 302)
         self.assertIn(b"<nav>", self.client.get("/").data)
+
+    def test_run_type_groups(self):
+        with app.app_context():
+            active, retired, waiting = [
+                write("INSERT INTO run_type (name,lanes,retired) VALUES (%s,2,%s)", name, flag)
+                for name, flag in (("Active", 0), ("Retired", 1), ("Waiting", 1))
+            ]
+            for kind in (active, waiting):
+                sample = write("""INSERT INTO sample (person_id,run_type_id,lanes_required,received_date,passed_qc_date)
+                                VALUES (2,%s,%s,NOW(),NOW())""", kind, 1 if kind == active else 2)
+                write("INSERT INTO lane (sample_id,lane_number) VALUES (%s,1)", sample)
+        html = self.client.get("/new_flowcell").get_data(as_text=True)
+        groups = re.findall(r'<optgroup label="([^"]+)">(.*?)</optgroup>', html, re.S)
+        self.assertEqual([label for label, _ in groups],
+                         ["Waiting samples", "Other active run types", "Other retired run types"])
+        for (_, options), kind in zip(groups, (waiting, active, retired)):
+            self.assertIn(f'value="{kind}"', options)
+            self.assertEqual(html.count(f'<option value="{kind}"'), 1)
+        self.assertIn("Waiting (1 pending lane) [Retired]", groups[0][1])
+        self.submit("/new_flowcell", serial="RetiredCell", run_type=retired)

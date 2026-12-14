@@ -125,10 +125,9 @@ def queue():
                      FROM sample,person,run_type WHERE sample.is_complete!=1 AND sample.run_type_id=run_type.id
                      AND sample.person_id=person.id ORDER BY run_type.name,sample.submitted_date DESC""")
         return render_template("queue.html", headers=headers, groups={"": data})
-    headers = ["ID", "Name", "Run type", "Owner", "Lanes run", "Requested", "QC lane", "Received", "Individual QC", "Final QC"]
+    headers = ["ID", "Name", "Run type", "Owner", "Lanes run", "Received", "Individual QC", "Final QC"]
     data = rows("""SELECT sample.id,sample.users_sample_name,run_type.name,concat_ws(' ',person.first_name,person.last_name),
-                 (SELECT count(*) FROM lane WHERE sample_id=sample.id),sample.lanes_required,
-                 IF(sample.run_qc_lane,'Yes','No'),
+                 CONCAT((SELECT count(*) FROM lane WHERE sample_id=sample.id),'/',sample.lanes_required),
                  DATE_FORMAT(sample.received_date,'%e %b %Y'),
                  DATE_FORMAT(sample.passed_individual_qc_date,'%e %b %Y'),
                  DATE_FORMAT(sample.passed_qc_date,'%e %b %Y')
