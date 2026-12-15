@@ -115,17 +115,49 @@ class MenuTests(unittest.TestCase):
     def test_account(self, smtp):
         self.submit("/new_account", first_name="New", last_name="User", email="new@example.org")
         self.client.post("/logout")
-        self.client.get("/password_reset")
-        self.submit("/password_reset", email="new@example.org", password="password1", password2="password1")
-        message = smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
-        url = re.search(r"/reset_password\?\S+", message.get_content())[0]
+        server = smtp.return_value.__enter__.return_value
+
+        def emailed_link():
+            message = server.send_message.call_args.args[0]
+            self.assertEqual(message["To"], "new@example.org")
+            return re.search(r"/reset_password\?\S+", message.get_content())[0]
+
+        setup = emailed_link()
+        self.assertIn(b'name="password2"', self.client.get(setup).data)
+        self.submit(setup, password="original", password2="original")
+        self.assertEqual(self.client.get(setup).status_code, 400)
+        self.assertNotIn(b'type="password"', self.client.get("/password_reset").data)
+        self.submit("/password_reset", email="new@example.org")
+        url = emailed_link()
+        self.assertNotEqual(url, setup)
+        self.submit("/password_reset", email="new@example.org")
+        self.assertEqual(server.send_message.call_count, 2)
+        with app.app_context():
+            stored, pending = one("""SELECT p.password,r.password FROM person p JOIN password_reset r
+                                     ON r.person_id=p.id WHERE p.email='new@example.org'""")
+            self.assertTrue(stored)
+            self.assertIsNone(pending)
+        old = dict(email="new@example.org", password="original")
+        self.assertEqual(app.test_client().post("/process_login", data=old).status_code, 302)
         self.assertEqual(self.client.get(url).status_code, 200)
-        self.submit(url)
+        self.submit(url, password="password1", password2="password1")
         self.assertEqual(self.client.get(url).status_code, 400)
+        self.assertEqual(self.client.post("/process_login", data=old).status_code, 401)
         response = self.client.post("/process_login", data=dict(email="new@example.org", password="password1"))
         self.assertEqual(response.status_code, 302)
         self.client.get("/change_details")
         self.submit("/change_details", action="password", old_password="password1", password="password2", password2="password2")
+
+    @patch("menu.accounts.send_mail")
+    def test_correct_account_email(self, mail):
+        details = dict(first_name="New", last_name="User", email="typo@example.org")
+        edit = self.submit("/new_account", **details)
+        link = re.search(r"/reset_password\?\S+", mail.call_args.args[1])[0]
+        self.submit(edit, action="save", **details)
+        self.assertEqual(self.client.get(link).status_code, 200)
+        details["email"] = "corrected@example.org"
+        self.submit(edit, action="save", **details)
+        self.assertEqual(self.client.get(link).status_code, 400)
 
     def test_config(self):
         self.submit("/configuration/instrument", description="Example", links="1")
@@ -496,15 +528,11 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b'new_account">Create New Account', login)
         form = self.client.get("/new_account").data
         self.assertNotIn(b"make_admin", form)
-        self.assertIn(b'name="password2"', form)
+        self.assertNotIn(b'type="password"', form)
         email = "signup@example.org"
-        data = dict(email=email, first_name="Test", last_name="Signup", password="password1",
-                    password2="password1", make_admin="1")
+        data = dict(email=email, first_name="Test", last_name="Signup", make_admin="1")
         with self.client.session_transaction() as state:
             token = state["csrf"]
-        invalid = dict(data, csrf=token, password2="different")
-        self.assertEqual(self.client.post("/new_account", data=invalid).status_code, 400)
-        mail.assert_not_called()
         self.submit("/new_account", **data)
         mail.assert_called_once()
         self.assertEqual(mail.call_args.args[2], [email])
@@ -517,9 +545,33 @@ class MenuTests(unittest.TestCase):
         credentials = dict(email=email, password="password1")
         self.assertEqual(self.client.post("/process_login", data=credentials).status_code, 401)
         link = re.search(r"/reset_password\?\S+", mail.call_args.args[1])[0]
-        self.submit(link)
+        page = self.client.get(link)
+        self.assertTrue(page.cache_control.no_store)
+        self.assertIn(b'name="password2"', page.data)
+        for password, repeat in (("short", "short"), ("password1", "different")):
+            result = self.client.post(link, data=dict(csrf=token, password=password, password2=repeat))
+            self.assertEqual(result.status_code, 400)
+            self.assertIn(b'name="password2"', result.data)
+        with app.app_context():
+            self.assertEqual(one("SELECT password FROM password_reset WHERE person_id=%s", key), (None,))
+        self.submit(link, password="password1", password2="password1")
         self.assertEqual(self.client.post("/process_login", data=credentials).status_code, 302)
         self.assertIn(b"<nav>", self.client.get("/").data)
+
+    @patch("menu.accounts.send_mail")
+    def test_expired_password_link(self, mail):
+        self.client = app.test_client()
+        self.client.get("/password_reset")
+        with app.app_context():
+            email = one("SELECT email FROM person WHERE id=2")[0]
+        self.submit("/password_reset", email=email)
+        link = re.search(r"/reset_password\?\S+", mail.call_args.args[1])[0]
+        with app.app_context():
+            write("UPDATE password_reset SET date=NOW()-INTERVAL 25 HOUR WHERE person_id=2")
+        self.assertEqual(self.client.get(link).status_code, 400)
+        with self.client.session_transaction() as state:
+            data = dict(csrf=state["csrf"], password="password1", password2="password1")
+        self.assertEqual(self.client.post(link, data=data).status_code, 400)
 
     def test_run_type_groups(self):
         with app.app_context():

@@ -11,7 +11,7 @@
 <tr><th>Date run</th><td>{{ lane.date_run }}</td></tr>
 <tr><th>Search database</th><td>{{ mapping|select|join(' · ') if mapping else 'No mapping' }}</td></tr>
 </table>
-<h2 id="results">Results</h2>
+<h2 id="results">Results Files</h2>
 {% if hidden %}<p>Results for this sample are hidden.</p>
 {% elif not folder %}<p>No results available. The run folder is missing from this server.</p>
 {% elif not kinds %}<p>No result files are available for this lane.</p>
@@ -19,12 +19,16 @@
 <form action="#results">
 <input type="hidden" name="lane_id" value="{{ key }}">
 {% if authkey %}<input type="hidden" name="authkey" value="{{ authkey }}">{% endif %}
-<div class="fields">
+<div class="fields lane-filters">
 {% if barcodes %}{{ f.select('barcode','Barcode',barcodes,selected,'All barcodes') }}{% endif %}
 <label>File type<select name="filetype"><option value="">All file types</option>
 {% for kind in kinds %}<option {% if request.args.filetype == kind %}selected{% endif %}>{{ kind }}</option>{% endfor %}
-</select></label></div>
-<button>Filter</button> <a href="{{ url_for('menu.view_lane',lane_id=key,authkey=authkey) }}#results">Clear filters</a>
+</select></label>
+<div class="filter-actions">
+<button>Filter</button>
+<a class="id-button" href="{{ url_for('menu.view_lane',lane_id=key,authkey=authkey) }}#results">Clear filters</a>
+</div>
+</div>
 </form>
 {% for kind,items in groups|dictsort %}
 <details class="file-group">

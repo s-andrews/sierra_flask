@@ -53,6 +53,7 @@ summary { cursor:pointer; font-weight:bold }
 .auth-page header img { margin:0; max-width:100% }
 .auth-page main { grid-column:1/-1; text-align:center }
 .auth-page form { width:min(100%,20rem); margin-inline:auto }
+.auth-page label { display:block; text-align:left }
 .auth-page input { width:100%; box-sizing:border-box }
 
 .file-group { padding:0; margin:.6rem 0 }
@@ -106,3 +107,9 @@ summary { cursor:pointer; font-weight:bold }
 .empty-lane { text-align:center }
 .create-run { margin-top:1rem }
 #assign-sample .fields label { min-width:0; max-width:100% }
+.lane-filters { align-items:flex-end; gap:.75rem 1rem; margin-bottom:1rem }
+.lane-filters label { min-width:0; max-width:100% }
+.lane-filters select { margin-bottom:0 }
+.lane-filters .filter-actions { display:flex; flex-wrap:wrap; gap:.5rem }
+.lane-filters .id-button { padding-block:.45rem; background:#e5e7eb; border-color:#b9bec5; color:#374151 }
+.lane-filters .id-button:is(:hover,:focus-visible) { background:#d1d5db }

@@ -10,11 +10,7 @@
 {{ f.field('phone','Phone',person.phone) }}
 {% if session.is_admin %}{{ f.check('make_admin','Administrator',person.is_admin) }}{% endif %}
 {% if not new %}{{ f.check('anonymous','Hide name in public queue',person.anonymous) }}{% endif %}
-{% if signup %}
-<label>Password (at least 8 characters)<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
-<label>Repeat password<input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
-<p>We’ll email you a link to confirm your account.</p>
-{% endif %}
+{% if new %}<p>We’ll email {{ 'you' if signup else 'the new user' }} a link to set a password.</p>{% endif %}
 <button name="action" value="save">{{ 'Create New Account' if signup else 'Create user' if new else 'Save details' }}</button>
 </form>
 {% if not new %}
