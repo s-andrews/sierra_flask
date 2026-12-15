@@ -33,14 +33,14 @@
 {% if session.is_admin %}
 <h2 id="pending">Pending Flowcells</h2>
 <table>
-<tr><th>Flowcell ID</th><th>Serial Number</th><th>Run Type</th><th>Edit</th></tr>
+<tr><th>Flowcell ID</th><th>Serial Number</th><th>Run Type</th></tr>
 {% for id, serial, run_type in pending_flowcells %}
 <tr>
-<td>{{ id }}</td><td>{{ serial }}</td><td>{{ run_type }}</td>
-<td><a href="{{ url_for('menu.flowcell', flowcell_id=id) }}">Edit</a></td>
+<td><a class="id-button" href="{{ url_for('menu.flowcell', flowcell_id=id) }}">Flowcell {{ id }}</a></td>
+<td>{{ serial }}</td><td>{{ run_type }}</td>
 </tr>
 {% else %}
-<tr><td colspan="4">No pending flowcells</td></tr>
+<tr><td colspan="3">No pending flowcells</td></tr>
 {% endfor %}
 </table>
 {% endif %}

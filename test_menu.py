@@ -275,6 +275,46 @@ class MenuTests(unittest.TestCase):
                 self.assertIn(b"run folder is missing", self.client.get(page).data)
                 self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_shared_lane_files(self):
+        with app.app_context():
+            sample = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Shared lane')")
+            other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Other sample')")
+            cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (1,2)")
+            write("INSERT INTO run (flowcell_id,run_folder_name,date) VALUES (%s,'shared',NOW())", cell)
+            lane = write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, sample)
+            write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,2)", cell, other)
+            write("INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode,name) VALUES (%s,'AAAA:TTTT','CCCC','A')", sample)
+            write("INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode,name) VALUES (%s,'AAAA','GGGG','B')", other)
+            write("INSERT INTO sample_auth_key (sample_id,authkey) VALUES (%s,'SharedKey')", sample)
+        with tempfile.TemporaryDirectory() as root, patch.dict(settings, DATA_FOLDER=root):
+            folder = Path(root) / "shared/Unaligned/Project_Test/Sample_lane1"
+            folder.mkdir(parents=True)
+            page = f"/view_lane?lane_id={lane}"
+            base = f"/send_file/{lane}/Unaligned/Project_Test/Sample_lane1/"
+            allowed = ["lane1_AAAA_CCCC_L001_R1.fastq.gz", "lane1_TTTT_CCCC_L001_R2.fastq.gz"]
+            excluded = ["lane1_AAAA_GGGG_L001_R1.fastq.gz", "lane1_L001_other.bam",
+                        "lane1_TAAAA_CCCC_L001_R1.fastq.gz", "lane1_CCCC_AAAA_L001_R1.fastq.gz"]
+            for name in allowed + excluded:
+                (folder / name).write_bytes(b"data")
+            self.sign_in(2)
+            self.assertIn(b"lane1_L001_other.bam", self.client.get(page).data)
+            with app.app_context():
+                write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, other)
+            for client, query in [(self.client, ""), (app.test_client(), "authkey=SharedKey")]:
+                data = client.get(page + "&" + query).data
+                self.assertNotIn(b"BAM format mapped reads", data)
+                for name in allowed + excluded:
+                    visible = name in allowed
+                    self.assertEqual(name.encode() in data, visible, name)
+                    with client.get(base + name + "?" + query) as response:
+                        self.assertEqual(response.status_code, 200 if visible else 404, name)
+            self.sign_in(1)
+            data = self.client.get(page).data
+            for name in allowed + excluded:
+                self.assertIn(name.encode(), data)
+            with self.client.get(base + excluded[1]) as response:
+                self.assertEqual(response.status_code, 200)
+
     def test_queue_actions(self):
         with app.app_context():
             key = write("INSERT INTO sample (person_id,run_type_id,users_sample_name,lanes_required) VALUES (2,1,'Queue test',1)")
@@ -373,7 +413,12 @@ class MenuTests(unittest.TestCase):
         self.assertNotIn(b"Retired", page)
         data = dict(flowcell_id=cell, machine_id=machine, run_folder="custom", date=date.today().isoformat())
         self.sign_in(2)
-        self.assertNotIn(b"Pending Flowcells", self.client.get("/").data)
+        homepage = self.client.get("/").data
+        self.assertNotIn(b"Pending Flowcells", homepage)
+        active = homepage.split(b"My active samples")[1].split(b"</table>")[0]
+        self.assertIn(b"<td>Beta</td>", active)
+        self.assertNotIn(b"<td>Alpha</td>", active)
+        self.assertIn(b"<td>0 / 1</td>", active.split(b"<td>Beta</td>")[1].split(b"</tr>")[0])
         self.assertEqual(self.client.get(form).status_code, 403)
         self.assertEqual(self.client.post("/create_run", data=dict(data, csrf="test")).status_code, 403)
         self.sign_in(1)
@@ -383,7 +428,11 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(response.status_code, 400)
         mail.assert_not_called()
         self.assertEqual(self.submit("/create_run", **data), "/")
-        self.assertNotIn(layout.encode(), self.client.get("/").data)
+        homepage = self.client.get("/").data
+        self.assertNotIn(layout.encode(), homepage)
+        active = homepage.split(b"My active samples")[1].split(b"</table>")[0]
+        self.assertNotIn(b"<td>Alpha</td>", active)
+        self.assertIn(b"<td>Alpha</td>", homepage.split(b"Recent results")[1])
         with app.app_context():
             self.assertEqual(one("""SELECT run.instrument_id,run.run_folder_name FROM run JOIN flowcell
                                 ON flowcell.run_id=run.id WHERE flowcell.id=%s AND run.flowcell_id=%s""",

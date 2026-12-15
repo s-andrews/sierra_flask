@@ -1,5 +1,6 @@
 import re
 from collections import defaultdict
+from itertools import product
 from urllib.parse import urlencode
 
 from flask import Response, abort, render_template, request, send_file, session
@@ -12,7 +13,9 @@ from .samples import sample_record
 def lane_details(key):
     data = rows("""SELECT run.run_folder_name,lane.lane_number,lane.sample_id,sample.users_sample_name,
                 sample.is_hidden,run_type.name AS run_type,DATE_FORMAT(run.date,'%%e %%b %%Y') AS date_run,
-                sample.search_database_id,run.id AS run_id,run.flowcell_id
+                sample.search_database_id,run.id AS run_id,run.flowcell_id,
+                EXISTS (SELECT 1 FROM lane other WHERE other.flowcell_id=lane.flowcell_id
+                        AND other.lane_number=lane.lane_number AND other.sample_id<>lane.sample_id) AS shared
                 FROM lane,flowcell,run,run_type,sample WHERE lane.id=%s AND lane.flowcell_id=run.flowcell_id
                 AND lane.flowcell_id=flowcell.id AND lane.sample_id=sample.id AND flowcell.run_type_id=run_type.id""",
                 (key,), named=True)
@@ -21,6 +24,31 @@ def lane_details(key):
     lane = data[0]
     sample_record(lane["sample_id"])
     return lane
+
+
+def sample_codes(lane):
+    return rows("SELECT id,5_prime_barcode,3_prime_barcode,name FROM barcode WHERE sample_id=%s",
+                (lane["sample_id"],))
+
+
+def visible_results(lane, folder, codes=None):
+    files = results(folder, lane["lane_number"])
+    if not lane["shared"] or session.get("is_admin"):
+        yield from files
+        return
+
+    # Match complete underscore-delimited tags, keeping paired indices together.
+    tags = set()
+    for _, first, second, _ in sample_codes(lane) if codes is None else codes:
+        fields = [first, second] if second else [first]
+        options = [(field or "").strip().upper().split(":") for field in fields]
+        tags.update(pair for pair in product(*options) if all(pair))
+    if not tags:
+        return
+    for item in files:
+        parts = item.name.upper().split("_")[1:-1]
+        if any((part,) in tags for part in parts) or any(pair in tags for pair in zip(parts, parts[1:])):
+            yield item
 
 
 @menu.get("/view_lane")
@@ -35,8 +63,8 @@ def view_lane():
     hidden = lane["is_hidden"] and not session.get("is_admin")
     folder = None if hidden else run_folder(lane["run_folder_name"])
     codes = {}
-    for code_id, first, second, name in rows(
-            "SELECT id,5_prime_barcode,3_prime_barcode,name FROM barcode WHERE sample_id=%s", (lane["sample_id"],)):
+    entries = sample_codes(lane)
+    for code_id, first, second, name in entries:
         sequences = [min(seq.split(":")) for seq in (first, second) if seq]
         codes[code_id] = (sequences, " ".join([*sequences, name or ""]))
     selected = request.args.get("barcode", "0") or "0"
@@ -46,7 +74,7 @@ def view_lane():
     kind = request.args.get("filetype", "")
     groups = defaultdict(list)
     types = set()
-    for item in results(folder, lane["lane_number"]):
+    for item in visible_results(lane, folder, entries):
         types.add(item.kind)
         if (kind in ("", "0") or kind == item.kind) and item.matches(sequences):
             groups[item.kind].append(item)
@@ -61,7 +89,7 @@ def download(lane_id, filename):
     if lane["is_hidden"] and not session.get("is_admin"):
         abort(403)
     folder = run_folder(lane["run_folder_name"])
-    for item in results(folder, lane["lane_number"]):
+    for item in visible_results(lane, folder):
         if item.relative == filename:
             return deliver(item.path, item.mime)
         # FastQC reports reference sibling PNGs. Never expose arbitrary files
