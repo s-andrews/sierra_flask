@@ -181,9 +181,9 @@ def edit_sample():
               sample_id, session["person_id"], note)
     if editing:
         flash(f"Sample {sample_id} updated.")
-        return redirect(f"/view_sample?sample_id={sample_id}")
+        return redirect(url_for("menu.view_sample", sample_id=sample_id))
     flash(f"Sample {sample_id} registered.")
-    return redirect(f"/edit_sample?last_sample_id={sample_id}")
+    return redirect(url_for("menu.edit_sample", last_sample_id=sample_id))
 
 
 @menu.get("/view_sample")
@@ -274,7 +274,7 @@ def add_note():
         if isinstance(error, OSError):
             return render_template("error.html", message="Unable to save the attachment. Check FILES_DIR permissions."), 503
         raise
-    return redirect(f"/view_sample?sample_id={key}#notes")
+    return redirect(url_for("menu.view_sample", sample_id=key, _anchor="notes"))
 
 
 @menu.get("/show_note_file/<int:note_id>")
@@ -364,7 +364,7 @@ def add_barcode():
             insert_barcode(key, *single_barcode(key))
     except BadRequest as error:
         return sample_page(key, error.description), 400
-    return redirect(f"/view_sample?sample_id={key}&show_barcodes=1#barcodes")
+    return redirect(url_for("menu.view_sample", sample_id=key, show_barcodes=1, _anchor="barcodes"))
 
 
 @menu.post("/remove_barcode")
@@ -378,7 +378,7 @@ def remove_barcode():
         if not one("SELECT id FROM barcode WHERE sample_id=%s AND id=%s", key, barcode_id):
             abort(404)
         write("DELETE FROM barcode WHERE sample_id=%s AND id=%s", key, barcode_id)
-    return redirect(f"/view_sample?sample_id={key}&show_barcodes=1#barcodes")
+    return redirect(url_for("menu.view_sample", sample_id=key, show_barcodes=1, _anchor="barcodes"))
 
 
 @menu.post("/add_authkey")

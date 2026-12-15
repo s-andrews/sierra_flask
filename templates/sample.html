@@ -2,7 +2,7 @@
 {% import "forms.html" as f with context %}
 {% block content %}
 <h1>{% if editing %}Edit sample {{ sample.id }}{% else %}Add New Sample{% endif %}</h1>
-{% if sample and not editing %}<p><a href="/view_sample?sample_id={{ sample.id }}">View sample {{ sample.id }}</a> or enter another sample below.</p>{% endif %}
+{% if sample and not editing %}<p><a href="{{ url_for('menu.view_sample', sample_id=sample.id) }}">View sample {{ sample.id }}</a> or enter another sample below.</p>{% endif %}
 <form class="sample-form" method="post" enctype="multipart/form-data">{{ f.token() }}
 {{ f.field('name','Sample name',sample.users_sample_name if editing else '',required=true) }}
 {{ f.select('sample_type','Sample type',types.items(),sample.sample_type_id,'Unknown') }}

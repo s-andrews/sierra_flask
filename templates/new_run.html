@@ -19,7 +19,7 @@
 <button>Create Run</button>
 </form>
 {% else %}
-<p>No active instruments are available for this run type. <a href="/configuration">Check instrument configuration</a>.</p>
+<p>No active instruments are available for this run type. <a href="{{ url_for('menu.configuration') }}">Check instrument configuration</a>.</p>
 {% endif %}
 <p><a href="{{ url_for('menu.flowcell',flowcell_id=key) }}">Back to flowcell</a></p>
 {% endblock %}

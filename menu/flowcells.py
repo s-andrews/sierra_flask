@@ -3,7 +3,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import date, timedelta
 from itertools import product
 
-from flask import abort, flash, redirect, render_template, request
+from flask import abort, flash, redirect, render_template, request, url_for
 from werkzeug.exceptions import BadRequest
 
 from . import admin_only, menu, one, required, rows, settings, write
@@ -31,7 +31,7 @@ def flowcell():
         key = write("INSERT INTO flowcell (serial_number,run_type_id,available_lanes) VALUES (%s,%s,%s)",
                     serial, run_type, run[0])
         flash("Flowcell created.")
-        return redirect(f"/new_flowcell?flowcell_id={key}")
+        return redirect(url_for("menu.flowcell", flowcell_id=key))
     types = rows("""SELECT r.id,r.name,r.retired,coalesce(sum(greatest(0,s.lanes_required -
                  (SELECT count(*) FROM lane WHERE sample_id=s.id))),0)
                  FROM run_type r LEFT JOIN sample s ON s.run_type_id=r.id AND s.is_complete=0
@@ -72,7 +72,7 @@ def layout(key):
         write("DELETE FROM lane WHERE id=%s AND flowcell_id=%s", lane_id, key)
         write("UPDATE sample SET is_complete=0 WHERE id=%s", sample_id)
         flash(f"Sample {sample_id} removed from flowcell {serial}.")
-        return redirect(f"/new_flowcell?flowcell_id={key}")
+        return redirect(url_for("menu.flowcell", flowcell_id=key))
     assignments = {number: [] for number in range(1, capacity + 1)}
     for number, lane_id, sample_id, name in occupied:
         if number in assignments:
@@ -105,7 +105,7 @@ def layout(key):
             subject = f"Sample {sample}" if sample else "The sample"
             destination = f" to lane {number}" if number else ""
             flash(f"{subject} was not added{destination}. {error.description}", "error")
-        return redirect(f"/new_flowcell?flowcell_id={key}")
+        return redirect(url_for("menu.flowcell", flowcell_id=key))
     return render_template("layout.html", title=title, occupied=occupied, choices=choices,
                            assignments=assignments, default_lane=default_lane, key=key, run=run, run_id=run_id)
 
@@ -237,7 +237,7 @@ def create_run():
 
     flash(f"Run {run_id} created for flowcell {serial}.")
     notify_run(key, title, samples)
-    return redirect("/")
+    return redirect(url_for("home"))
 
 
 def notify_run(key, title, samples):

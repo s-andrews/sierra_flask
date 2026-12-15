@@ -9,7 +9,9 @@ BUDGET_DB_USERNAME budgetuser
 BUDGET_DB_PASSWORD
 PUBLIC_QUEUE 0
 
-# Public URL for links in password confirmation messages
+# Enable only behind one trusted reverse proxy as described in README.md.
+BEHIND_PROXY 0
+# Public URL including any path prefix, also used for password setup emails.
 FLASK_BASE_URL http://127.0.0.1:5000
 SMTP_SERVER localhost
 SMTP_USERNAME

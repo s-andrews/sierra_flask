@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Bulk Downloads · Lane {{ key }}</h1>
+<a href="{{ back }}">Back to filtered results</a>
+<h2>Review files</h2>
+<p>Uncheck any files you want to leave out. Both options use the same selection.</p>
+<noscript>Enable JavaScript to select and download files.</noscript>
+<div id="bulk" data-lane="{{ key }}">
+<p><strong id="summary"></strong></p>
+<progress id="overall" value="0" max="100" aria-label="Overall progress" hidden></progress>
+<p id="notice" aria-live="polite"></p>
+<div class="bulk-actions">
+<button id="folder" {% if mode == 'manifest' %}class="secondary"{% endif %} disabled>Choose folder and download</button>
+<button id="pause" hidden>Pause all</button>
+<button id="resume" hidden>Resume all</button>
+<button id="manifest" {% if mode == 'folder' %}class="secondary"{% endif %} disabled>Download manifest</button>
+</div>
+<div class="bulk-table">
+<table>
+<thead><tr>
+<th><input id="select-all" type="checkbox" checked aria-label="Select all files"></th>
+<th>Save as</th><th>Size</th><th>Progress</th><th>Status</th><th>Action</th>
+</tr></thead>
+<tbody>
+{% for file in downloads %}
+<tr data-url="{{ file.url }}" data-size="{{ file.item.size }}" data-version="{{ file.stamp }}">
+<td><input type="checkbox" checked aria-label="Include {{ file.name }}"></td>
+<td><strong>{{ file.name }}</strong><small>{{ file.item.relative }}</small></td>
+<td>{{ file.item.size|filesizeformat(true) }}</td>
+<td><progress value="0" max="100" aria-label="{{ file.name }}"></progress><small class="amount"></small></td>
+<td class="state">Ready</td>
+<td><button class="task" hidden></button></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+<p id="support">Folder downloads require desktop Chrome or Edge over HTTPS or localhost. Keep this tab open.
+Pause and wait for “Paused” before leaving to save progress. Partial files use their final names until complete. To resume later, select the same folder in the same browser.
+Unrecognised existing files are left untouched.</p>
+<p>Links expire 24 hours after opening this page. Refresh to get new links. Keep manifests private,
+as anyone with a link can download its file while access remains valid.</p>
+<details class="file-group" {% if mode == 'manifest' %}open{% endif %}>
+<summary>Using the manifest from the command line</summary>
+<div class="manifest-help">
+<p>Save the manifest to a new folder and run one of these commands there. Run the same command again
+to resume interrupted downloads. Only reuse the folder for the same unchanged files.</p>
+{% set manifest = 'sierra-lane-' ~ key ~ '.txt' %}
+<h3>wget</h3><pre>wget -c -i {{ manifest }}</pre>
+<h3>curl (Bash)</h3><pre>while IFS= read -r url; do
+  curl --fail --retry 3 -C - -O "$url" || break
+done &lt; {{ manifest }}</pre>
+<h3>aria2c</h3><pre>aria2c -c -j 2 -i {{ manifest }}</pre>
+<p>Command-line transfers report progress in your terminal. The table monitors browser downloads only.</p>
+</div>
+</details>
+</div>
+<script src="{{ url_for('static',filename='bulk.js') }}" defer></script>
+{% endblock %}

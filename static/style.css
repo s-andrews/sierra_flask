@@ -113,3 +113,24 @@ summary { cursor:pointer; font-weight:bold }
 .lane-filters .filter-actions { display:flex; flex-wrap:wrap; gap:.5rem }
 .lane-filters .id-button { padding-block:.45rem; background:#e5e7eb; border-color:#b9bec5; color:#374151 }
 .lane-filters .id-button:is(:hover,:focus-visible) { background:#d1d5db }
+
+.bulk-entry { padding:.75rem 1rem; background:#edf4f8; margin:1rem 0 }
+.bulk-entry h2, .bulk-entry p { margin:0 0 .5rem }
+.bulk-entry .id-button { margin:.15rem .3rem .15rem 0 }
+.bulk-table { max-height:55vh; margin-top:1rem }
+.bulk-table th { position:sticky; top:0 }
+.bulk-table, .manifest-help pre { overflow:auto }
+.bulk-table small { display:block; color:#466176 }
+.bulk-table td:nth-child(2) { font: .87rem monospace; overflow-wrap:anywhere; min-width:14rem }
+.bulk-table td:nth-child(3), .bulk-table .amount { white-space:nowrap }
+.bulk-table .state { min-width:7rem }
+.bulk-table input { margin:0 }
+.bulk-table progress { width:10rem }
+#bulk progress { accent-color:#145b82 }
+#overall { width:100% }
+.bulk-actions { display:flex; flex-wrap:wrap; gap:.6rem }
+#bulk .secondary { background:#edf4f8; color:#145b82 }
+#bulk button:disabled { opacity:.55; cursor:default }
+#bulk .failed { color:#972323 }
+.manifest-help { padding:0 1rem }
+.manifest-help pre { padding:.75rem; background:#edf4f8 }

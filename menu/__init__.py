@@ -57,7 +57,7 @@ def authorize():
         token = request.form.get("csrf", "")
         if not token or not hmac.compare_digest(token.encode(), session.get("csrf", "").encode()):
             abort(403)
-    if request.endpoint in ("menu.password_reset", "menu.activate"):
+    if request.endpoint in ("menu.password_reset", "menu.activate", "menu.bulk_file"):
         return
     if (request.endpoint in ("menu.view_lane", "menu.download", "menu.view_sample", "menu.note_file")
             and request.args.get("authkey") and not session.get("person_id")):
@@ -76,7 +76,8 @@ def authorize():
 
 @menu.after_request
 def protect_shared_links(response):
-    if request.args.get("authkey") or request.endpoint in ("menu.view_sample", "menu.add_barcode", "menu.activate"):
+    if (request.args.get("authkey") or request.args.get("bulk")
+            or request.endpoint in ("menu.view_sample", "menu.add_barcode", "menu.activate")):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -92,4 +93,4 @@ def unavailable(error):
     return render_template("error.html", message=f"Database error {error.args[0]}. Check the record before retrying."), 503
 
 
-from . import accounts, admin, flowcells, lanes, samples, search
+from . import accounts, admin, flowcells, lanes, samples, search, bulk

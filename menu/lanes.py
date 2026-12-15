@@ -10,7 +10,7 @@ from .results import regular, results, run_folder
 from .samples import sample_record
 
 
-def lane_details(key):
+def lane_record(key):
     data = rows("""SELECT run.run_folder_name,lane.lane_number,lane.sample_id,sample.users_sample_name,
                 sample.is_hidden,run_type.name AS run_type,DATE_FORMAT(run.date,'%%e %%b %%Y') AS date_run,
                 sample.search_database_id,run.id AS run_id,run.flowcell_id,
@@ -21,7 +21,11 @@ def lane_details(key):
                 (key,), named=True)
     if not data:
         abort(404)
-    lane = data[0]
+    return data[0]
+
+
+def lane_details(key):
+    lane = lane_record(key)
     sample_record(lane["sample_id"])
     return lane
 
@@ -31,9 +35,9 @@ def sample_codes(lane):
                 (lane["sample_id"],))
 
 
-def visible_results(lane, folder, codes=None):
+def visible_results(lane, folder, codes=None, *, admin):
     files = results(folder, lane["lane_number"])
-    if not lane["shared"] or session.get("is_admin"):
+    if not lane["shared"] or admin:
         yield from files
         return
 
@@ -74,10 +78,13 @@ def view_lane():
     kind = request.args.get("filetype", "")
     groups = defaultdict(list)
     types = set()
-    for item in visible_results(lane, folder, entries):
+    for item in visible_results(lane, folder, entries, admin=session.get("is_admin")):
         types.add(item.kind)
         if (kind in ("", "0") or kind == item.kind) and item.matches(sequences):
             groups[item.kind].append(item)
+    if request.args.get("bulk") in ("folder", "manifest"):
+        from .bulk import review
+        return review(key, lane, groups, selected, kind)
     return render_template("lane.html", lane=lane, key=key, mapping=mapping, hidden=hidden, folder=folder,
                            barcodes=[(k, label) for k, (_, label) in codes.items()], selected=selected,
                            kinds=sorted(types), groups=groups, authkey=request.args.get("authkey"))
@@ -89,7 +96,7 @@ def download(lane_id, filename):
     if lane["is_hidden"] and not session.get("is_admin"):
         abort(403)
     folder = run_folder(lane["run_folder_name"])
-    for item in visible_results(lane, folder):
+    for item in visible_results(lane, folder, admin=session.get("is_admin")):
         if item.relative == filename:
             return deliver(item.path, item.mime)
         # FastQC reports reference sibling PNGs. Never expose arbitrary files

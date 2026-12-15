@@ -18,22 +18,22 @@
 {% if not auth_page %}
 <nav>
 {% if session.person_id %}
-<a href="/">Sample Summary</a>
-<a href="/edit_sample">Add New Sample</a>
-<a href="/change_details">Change My Details</a>
-<a href="/search">Search</a>
+<a href="{{ url_for('home') }}">Sample Summary</a>
+<a href="{{ url_for('menu.edit_sample') }}">Add New Sample</a>
+<a href="{{ url_for('menu.details') }}">Change My Details</a>
+<a href="{{ url_for('menu.search') }}">Search</a>
 {% if session.is_admin %}
 <h3>Administration</h3>
-<a href="/show_queue">Show Queue</a>
-<a href="/new_account">New User</a>
-<a href="/email_users">Email Users</a>
-<a href="/new_flowcell">New Flowcell</a>
-<a href="/configuration">Configuration</a>
-<a href="/reports">Reports</a>
+<a href="{{ url_for('menu.queue') }}">Show Queue</a>
+<a href="{{ url_for('menu.new_account') }}">New User</a>
+<a href="{{ url_for('menu.email_users') }}">Email Users</a>
+<a href="{{ url_for('menu.flowcell') }}">New Flowcell</a>
+<a href="{{ url_for('menu.configuration') }}">Configuration</a>
+<a href="{{ url_for('menu.reports') }}">Reports</a>
 {% elif public_queue %}
-<a href="/show_queue">Show Queue</a>
+<a href="{{ url_for('menu.queue') }}">Show Queue</a>
 {% endif %}
-{% else %}<a href="/">Log in</a>{% endif %}
+{% else %}<a href="{{ url_for('home') }}">Log in</a>{% endif %}
 </nav>
 {% endif %}
 <main>
@@ -41,7 +41,7 @@
 <p class="flash" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</p>
 {% endfor %}
 {% block content %}{% endblock %}
-{% if auth_page and request.endpoint not in ('home','login') %}<p><a href="/">Back to login</a></p>{% endif %}
+{% if auth_page and request.endpoint not in ('home','login') %}<p><a href="{{ url_for('home') }}">Back to login</a></p>{% endif %}
 </main>
 </body>
 </html>

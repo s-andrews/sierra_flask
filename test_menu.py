@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import pymysql
 
-from app import app, settings
+from app import app, configure_proxy, settings
 from menu import one, rows, write
 
 SQL = Path(__file__).resolve().parent.parent / "sierra/SQL"
@@ -58,7 +58,9 @@ class MenuTests(unittest.TestCase):
                      patch.dict(settings, DB_NAME="sierra", BUDGET_DB_NAME="sierra_budget",
                                 SMTP_SERVER="localhost", MAILS_FROM_ADDRESS="test@example.org",
                                 SMTP_USERNAME="", PUBLIC_QUEUE="0"),
-                     patch.dict(app.config, TESTING=True)):
+                     patch.dict(app.config, TESTING=True, APPLICATION_ROOT="/", TRUSTED_HOSTS=None,
+                                SESSION_COOKIE_SECURE=False),
+                     patch.object(app, "wsgi_app", type(app).wsgi_app.__get__(app))):
             mock.start()
             cls.addClassCleanup(mock.stop)
         with app.app_context():
@@ -85,6 +87,28 @@ class MenuTests(unittest.TestCase):
         response = self.client.post(url, data=data)
         self.assertEqual(response.status_code, 302, response.get_data(as_text=True)[-300:])
         return response.location
+
+    def test_apache_prefix(self):
+        headers = {"Host": "example.com", "X-Forwarded-Proto": "https",
+                   "X-Forwarded-Prefix": "/sierra", "X-Forwarded-For": "192.0.2.10"}
+        client = app.test_client(use_cookies=False)
+        self.assertIn(b'action="/process_login"', client.get("/", headers=headers).data)
+        with patch.dict(app.config), patch.object(app, "wsgi_app", app.wsgi_app):
+            configure_proxy(app, "https://example.com/sierra/")
+            page = client.get("/", headers=headers)
+            self.assertIn(b'action="/sierra/process_login"', page.data)
+            self.assertIn(b'href="/sierra/static/style.css"', page.data)
+            self.assertIn("Path=/sierra", page.headers["Set-Cookie"])
+            self.assertIn("Secure", page.headers["Set-Cookie"])
+            with patch("app.check_password", return_value=True):
+                login = client.post("/process_login", headers=headers, data={"email": "user1@example.org"})
+            self.assertEqual(login.location, "/sierra/")
+            headers["Cookie"] = login.headers["Set-Cookie"].split(";")[0]
+            home = client.get("/", headers=headers)
+            self.assertIn(b'href="/sierra/new_flowcell"', home.data)
+            self.assertIn(b'action="/sierra/logout"', home.data)
+            self.assertNotRegex(home.data, rb'(?:href|src|action)="/(?!sierra/)')
+            self.assertEqual(client.post("/logout", headers=headers).location, "/sierra/")
 
     def test_queue_menu(self):
         for public in ("0", "1"):
@@ -322,6 +346,72 @@ class MenuTests(unittest.TestCase):
                 self.assertIn(b"run folder is missing", self.client.get(page).data)
                 self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_bulk_downloads(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(settings, DATA_FOLDER=root):
+            folder = Path(root) / "bulk/Unaligned/Project_Test/Sample_lane1"
+            folder.mkdir(parents=True)
+            name = "test_AAAA_L001_R1.fastq.gz"
+            (folder / name).write_bytes(b"example data")
+            (folder / "test_AAAA_L001_fastqc.html").touch()
+            (folder / "test_BBBB_L001_R1.fastq.gz").touch()
+            with app.app_context():
+                sample = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Bulk test')")
+                cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (1,2)")
+                write("INSERT INTO run (flowcell_id,run_folder_name,date) VALUES (%s,'bulk',NOW())", cell)
+                lane = write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, sample)
+                barcode = write("INSERT INTO barcode (sample_id,5_prime_barcode,name) VALUES (%s,'AAAA','Test')", sample)
+                share = write("INSERT INTO sample_auth_key (sample_id,authkey) VALUES (%s,'BulkKey')", sample)
+            self.sign_in(2)
+            page = f"/view_lane?lane_id={lane}&barcode={barcode}&filetype=FastQ+sequence+file"
+            view = self.client.get(page).get_data(as_text=True)
+            self.assertIn("Bulk Downloads", view)
+            for mode in ("folder", "manifest"):
+                review = html.unescape(re.search(r'href="([^"]*bulk=' + mode + ')"', view)[1])
+                response = self.client.get(review)
+                self.assertTrue(response.cache_control.no_store)
+                content = response.get_data(as_text=True)
+                self.assertNotIn("test_BBBB", content)
+                self.assertNotIn("fastqc.html", content)
+                urls = re.findall(r'data-url="([^"]+)"', content)
+                self.assertEqual(len(urls), 1)
+                self.assertTrue(urls[0].endswith("/" + name))
+            url = urls[0]
+            cli = app.test_client()
+            with cli.get(url, headers={"Range": "bytes=8-"}) as response:
+                self.assertEqual(response.status_code, 206)
+                self.assertEqual(response.headers["Content-Range"], "bytes 8-11/12")
+                self.assertEqual(response.data, b"data")
+            with cli.head(url) as response:
+                self.assertEqual(response.content_length, 12)
+                self.assertEqual(response.headers["Accept-Ranges"], "bytes")
+            self.assertEqual(cli.get(url, headers={"Range": "bytes=20-"}).status_code, 416)
+            self.assertEqual(cli.get(url + ".other").status_code, 404)
+            self.assertEqual(cli.get(url.replace("/bulk_file/", "/bulk_file/x")).status_code, 403)
+            with patch("itsdangerous.timed.time.time", return_value=time.time() + 86410):
+                self.assertEqual(cli.get(url).status_code, 403)
+            guest = cli.get(review + "&authkey=BulkKey").get_data(as_text=True)
+            shared = re.search(r'data-url="([^"]+)"', guest)[1]
+            self.assertNotIn("BulkKey", shared)
+            with cli.get(shared) as response:
+                self.assertEqual(response.data, b"example data")
+            with app.app_context():
+                write("DELETE FROM sample_auth_key WHERE id=%s", share)
+            self.sign_in(1)
+            self.assertEqual(self.client.get(shared).status_code, 403)
+            with app.app_context():
+                write("UPDATE sample SET is_hidden=1 WHERE id=%s", sample)
+            self.assertEqual(self.client.get(url).status_code, 403)
+            with app.app_context():
+                write("UPDATE sample SET is_hidden=0 WHERE id=%s", sample)
+            (folder / name).write_bytes(b"changed")
+            self.assertEqual(cli.get(url, headers={"Range": "bytes=2-"}).status_code, 409)
+            second = folder.parent / "Sample_second"
+            second.mkdir()
+            (second / name).touch()
+            duplicate = self.client.get(review).get_data(as_text=True)
+            names = re.findall(r'data-url="[^"]+/([^/"]+)"', duplicate)
+            self.assertEqual(len(set(names)), 2)
+
     def test_shared_lane_files(self):
         with app.app_context():
             sample = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Shared lane')")
@@ -349,6 +439,11 @@ class MenuTests(unittest.TestCase):
                 write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, other)
             for client, query in [(self.client, ""), (app.test_client(), "authkey=SharedKey")]:
                 data = client.get(page + "&" + query).data
+                review = client.get(page + "&bulk=manifest&" + query).get_data(as_text=True)
+                links = re.findall(r'data-url="([^"]+)"', review)
+                self.assertEqual(sorted(link.split("/")[-1] for link in links), sorted(allowed))
+                with app.test_client().get(links[0]) as download:
+                    self.assertEqual(download.data, b"data")
                 self.assertNotIn(b"BAM format mapped reads", data)
                 for name in allowed + excluded:
                     visible = name in allowed

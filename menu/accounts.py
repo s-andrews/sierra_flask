@@ -2,7 +2,7 @@ import re
 import secrets
 import string
 
-from flask import abort, flash, redirect, render_template, request, session
+from flask import abort, flash, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import BadRequest
 
 from sierra import check_password, database, generate_hash
@@ -73,7 +73,7 @@ def new_account():
               "User created. A password setup link was emailed to the new user.")
     else:
         flash("Account created, but email delivery failed. Use Set or reset your password to try again.", "error")
-    return redirect("/" if signup else f"/change_details?person_id={person_id}")
+    return redirect(url_for("home") if signup else url_for("menu.details", person_id=person_id))
 
 
 @menu.route("/change_details", methods=["GET", "POST"])
@@ -116,7 +116,7 @@ def details():
         else:
             abort(400)
         flash("Account updated.")
-        return redirect(f"/change_details?person_id={person_id}")
+        return redirect(url_for("menu.details", person_id=person_id))
     outgoing = rows("""SELECT pp.id,p.first_name,p.last_name,p.email FROM person_permission pp
                        JOIN person p ON p.id=pp.permission_person_id
                        WHERE pp.owner_person_id=%s AND p.id<>%s""", (person_id, person_id))
@@ -168,7 +168,7 @@ def password_reset():
         if not send_password_link(person[0], person[1]):
             return render_template("error.html", message="Email delivery failed. Check the SMTP settings."), 502
     flash("If the account exists, check your email for a link to set your password. Requests are limited to one per 30 minutes.")
-    return redirect("/")
+    return redirect(url_for("home"))
 
 
 @menu.route("/reset_password", methods=["GET", "POST"])
@@ -195,4 +195,4 @@ def activate():
             raise BadRequest(invalid)
     session.clear()
     flash("Password saved. Sign in with your new password.")
-    return redirect("/")
+    return redirect(url_for("home"))
