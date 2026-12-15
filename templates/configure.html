@@ -10,5 +10,5 @@
 {% if links %}<fieldset><legend>{{ label }}</legend>
 {% for id,name in links.items() %}<label><input type="checkbox" name="links" value="{{ id }}" {% if id in selected %}checked{% endif %}>{{ name }}</label><br>{% endfor %}
 </fieldset>{% endif %}
-<button>Save</button> <a href="/configuration">Cancel</a></form>
+<button>Save</button> <a href="{{ url_for('menu.configuration') }}">Cancel</a></form>
 {% endblock %}

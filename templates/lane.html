@@ -4,7 +4,7 @@
 <h1>Lane {{ key }}</h1>
 <table class="lane-details">
 <tr><th>Sample</th><td><a class="id-button" href="{{ url_for('menu.view_sample',sample_id=lane.sample_id,authkey=authkey) }}">Sample {{ lane.sample_id }}</a> · {{ lane.users_sample_name }}</td></tr>
-{% if session.is_admin %}<tr><th>Flowcell ID</th><td><a class="id-button" href="/new_flowcell?flowcell_id={{ lane.flowcell_id }}">Flowcell {{ lane.flowcell_id }}</a></td></tr>{% endif %}
+{% if session.is_admin %}<tr><th>Flowcell ID</th><td><a class="id-button" href="{{ url_for('menu.flowcell', flowcell_id=lane.flowcell_id) }}">Flowcell {{ lane.flowcell_id }}</a></td></tr>{% endif %}
 <tr><th>Flowcell lane</th><td>{{ lane.lane_number }}</td></tr>
 <tr><th>Run folder</th><td>{{ lane.run_folder_name }}</td></tr>
 <tr><th>Run type</th><td>{{ lane.run_type }}</td></tr>
@@ -30,6 +30,15 @@
 </div>
 </div>
 </form>
+{% if groups %}
+<section class="bulk-entry">
+<h2>Bulk Downloads</h2>
+<p>Review the files matching the current filters before downloading.</p>
+{% for mode, label in [('folder', 'Download to folder'), ('manifest', 'Download manifest')] %}
+<a class="id-button" href="{{ url_for('menu.view_lane', lane_id=key, barcode=selected, filetype=request.args.get('filetype'), authkey=authkey, bulk=mode) }}">{{ label }}</a>
+{% endfor %}
+</section>
+{% endif %}
 {% for kind,items in groups|dictsort %}
 <details class="file-group">
 <summary><h3>{{ kind }} ({{ items|length }})</h3></summary>

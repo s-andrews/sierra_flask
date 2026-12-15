@@ -1,7 +1,9 @@
 import os
 import secrets
+from urllib.parse import urlsplit
 
 from flask import Flask, redirect, render_template, request, session, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from menu import menu
 from sierra import check_password, database, disconnect, generate_hash, settings
@@ -12,6 +14,23 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_NAME="sierra_flask",
 )
+
+
+def configure_proxy(application, base_url):
+    public = urlsplit(base_url)
+    if public.scheme not in ("http", "https") or not public.hostname or public.query or public.fragment:
+        raise ValueError("Set FLASK_BASE_URL to Sierra's public URL when BEHIND_PROXY is enabled.")
+    application.config.update(
+        APPLICATION_ROOT=public.path.rstrip("/") or "/",
+        SESSION_COOKIE_SECURE=public.scheme == "https",
+        TRUSTED_HOSTS=[public.hostname],
+    )
+    # Apache preserves Host, strips the mount path and sets the forwarded headers.
+    application.wsgi_app = ProxyFix(application.wsgi_app, x_for=1, x_proto=1, x_prefix=1)
+
+
+if settings.get("BEHIND_PROXY") == "1":
+    configure_proxy(app, settings.get("FLASK_BASE_URL", ""))
 
 
 app.teardown_appcontext(disconnect)

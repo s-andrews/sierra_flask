@@ -3,7 +3,7 @@ import csv
 import io
 from datetime import date
 
-from flask import Response, abort, flash, redirect, render_template, request
+from flask import Response, abort, flash, redirect, render_template, request, url_for
 from werkzeug.exceptions import BadRequest
 
 from . import admin_only, flag, menu, one, required, rows, write
@@ -38,7 +38,7 @@ def email_users():
             return render_template("error.html", message="Email delivery failed. Check the SMTP settings."), 502
         accepted = sum(address not in refused for address in recipients)
         flash(f"Mail server accepted {accepted} of {len(recipients)} recipients.")
-        return redirect("/email_users")
+        return redirect(url_for("menu.email_users"))
     return render_template("email.html", audiences=AUDIENCES)
 
 
@@ -132,7 +132,7 @@ def configure(table):
         for item in new_links - selected:
             write(f"INSERT INTO run_type_instrument ({table}_id,{other}_id) VALUES (%s,%s)", key, item)
     flash("Configuration saved.")
-    return redirect(f"/configuration#{table}")
+    return redirect(url_for("menu.configuration", _anchor=table))
 
 
 REPORTS = {

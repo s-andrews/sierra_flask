@@ -8,5 +8,5 @@
 <button>Log in</button>
 </form>
 <p><a href="{{ url_for('menu.new_account') }}">Create New Account</a></p>
-<p><a href="/password_reset">Set or reset your password</a></p>
+<p><a href="{{ url_for('menu.password_reset') }}">Set or reset your password</a></p>
 {% endblock %}

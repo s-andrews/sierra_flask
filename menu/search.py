@@ -48,7 +48,7 @@ def search():
 
     if kind == "samples":
         headers = ["ID", "Sample", "Type", "Lanes requested", "Received", "Owner", "Run lane IDs"]
-        link = "/view_sample?sample_id="
+        link = url_for("menu.view_sample") + "?sample_id="
         sql = """SELECT sample.id,sample.users_sample_name,sample_type.name,sample.lanes_required,
                  sample.received_date,concat_ws(' ',person.first_name,person.last_name),
                  (SELECT group_concat(lane.id) FROM lane,flowcell,run WHERE lane.sample_id=sample.id
@@ -73,7 +73,7 @@ def search():
         column = {"submitted": "sample.submitted_date", "accepted": "sample.received_date"}.get(args.get("date_type"))
     elif kind == "runs":
         headers = ["Run ID", "Folder", "Date", "Flowcell ID", "Run type", "Instrument"]
-        link = "/new_flowcell?flowcell_id="
+        link = url_for("menu.flowcell") + "?flowcell_id="
         sql = """SELECT run.id,run.run_folder_name,run.date,run.flowcell_id,run_type.name,instrument.description
                  FROM run JOIN flowcell ON run.flowcell_id=flowcell.id
                  JOIN run_type ON flowcell.run_type_id=run_type.id JOIN instrument ON run.instrument_id=instrument.id"""
@@ -84,7 +84,7 @@ def search():
         column = "run.date"
     elif kind == "people":
         headers = ["ID", "First name", "Last name", "Email", "Active", "Complete"]
-        link = "/change_details?person_id="
+        link = url_for("menu.details") + "?person_id="
         sql = """SELECT id,first_name,last_name,email,
                  (SELECT count(*) FROM sample WHERE person_id=person.id AND is_complete=0),
                  (SELECT count(*) FROM sample WHERE person_id=person.id AND is_complete=1) FROM person"""

@@ -14,5 +14,5 @@
 {% endfor %}
 </select></label><button>Create flowcell</button></form>
 <h2>Pending flowcells</h2>
-{{ f.table(['ID','Serial number','Run type','Lanes'],pending,id_buttons={0: ('Flowcell', '/new_flowcell?flowcell_id=')}) }}
+{{ f.table(['ID','Serial number','Run type','Lanes'],pending,id_buttons={0: ('Flowcell', url_for('menu.flowcell') ~ '?flowcell_id=')}) }}
 {% endblock %}

@@ -16,7 +16,7 @@
 <table>
 <tr><th>ID</th><th>Sample</th><th>Run type</th><th>Received</th><th>Passed QC</th><th>Lanes run / requested</th></tr>
 {% for id, name, requested, received, passed, run, lanes in samples %}
-<tr><td><a class="id-button" href="/view_sample?sample_id={{ id }}">Sample {{ id }}</a></td><td>{{ name }}</td><td>{{ run }}</td><td>{{ received or '—' }}</td><td>{{ passed or '—' }}</td><td>{{ lanes }} / {{ requested }}</td></tr>
+<tr><td><a class="id-button" href="{{ url_for('menu.view_sample', sample_id=id) }}">Sample {{ id }}</a></td><td>{{ name }}</td><td>{{ run }}</td><td>{{ received or '—' }}</td><td>{{ passed or '—' }}</td><td>{{ lanes }} / {{ requested }}</td></tr>
 {% else %}
 <tr><td colspan="6">No active samples</td></tr>
 {% endfor %}
@@ -25,7 +25,7 @@
 <table>
 <tr><th>Sample ID</th><th>Sample</th>{% if session.is_admin %}<th>Owner</th>{% endif %}<th>Lane ID</th></tr>
 {% for row in results %}
-<tr><td><a class="id-button" href="/view_sample?sample_id={{ row[0] }}">Sample {{ row[0] }}</a></td><td>{{ row[2] }}</td>{% if session.is_admin %}<td>{{ row[3] }} {{ row[4] }}</td>{% endif %}<td><a class="id-button" href="/view_lane?lane_id={{ row[1] }}">Lane {{ row[1] }}</a></td></tr>
+<tr><td><a class="id-button" href="{{ url_for('menu.view_sample', sample_id=row[0]) }}">Sample {{ row[0] }}</a></td><td>{{ row[2] }}</td>{% if session.is_admin %}<td>{{ row[3] }} {{ row[4] }}</td>{% endif %}<td><a class="id-button" href="{{ url_for('menu.view_lane', lane_id=row[1]) }}">Lane {{ row[1] }}</a></td></tr>
 {% else %}
 <tr><td colspan="{{ 4 if session.is_admin else 3 }}">No recent results</td></tr>
 {% endfor %}
