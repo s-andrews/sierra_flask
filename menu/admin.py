@@ -62,12 +62,23 @@ def configuration():
         if table == "instrument":
             columns.append("available")
         extra = ""
-        headers = [column.replace("_", " ").title() for column in columns]
+        headers = ["ID", *(column.replace("_", " ").title() for column in columns[1:])]
         if table in LINKS:
             extra = f", (SELECT count(*) FROM run_type_instrument WHERE {table}_id={table}.id)"
             headers.append(CONFIG[LINKS[table][0]][0])
         data = rows(f"SELECT {','.join(columns)}{extra} FROM {table} ORDER BY {order}")
-        sections.append((table, title, headers, data))
+        active = []
+        retired = None
+        if "retired" in columns:
+            index = columns.index("retired")
+            headers.pop(index)
+            retired = []
+            for row in data:
+                target = retired if row[index] else active
+                target.append(row[:index] + row[index + 1:])
+        else:
+            active = data
+        sections.append(dict(table=table, title=title, headers=headers, active=active, retired=retired))
     return render_template("configuration.html", sections=sections)
 
 

@@ -131,6 +131,11 @@ class MenuTests(unittest.TestCase):
         self.submit("/configuration/instrument", description="Example", links="1")
         with app.app_context():
             key = one("SELECT instrument_id FROM run_type_instrument")[0]
+        page = self.client.get("/configuration").get_data(as_text=True)
+        self.assertIn('<a class="id-button" href="#instrument">Instruments</a>', page)
+        self.assertIn('<a class="id-button" href="/configuration/run_type">Add new run type</a>', page)
+        self.assertIn(f'<a class="id-button" href="/configuration/instrument?id={key}">Instrument {key}</a>', page)
+        self.assertIn('<a class="id-button" href="/configuration/run_type?id=1">Run type 1</a>', page)
         self.submit(f"/configuration/instrument?id={key}", description="Updated")
         with app.app_context():
             self.assertIsNone(one("SELECT id FROM run_type_instrument WHERE instrument_id=%s", key))
@@ -138,7 +143,17 @@ class MenuTests(unittest.TestCase):
                               ("adapter", dict(name="Example")), ("search_database", dict(species="Example")),
                               ("run_type", dict(name="Example", lanes="2"))):
             self.submit("/configuration/" + table, **fields)
-        self.assertEqual(self.client.get("/configuration").status_code, 200)
+        with app.app_context():
+            write("UPDATE instrument SET retired=1 WHERE id=%s", key)
+        page = self.client.get("/configuration").get_data(as_text=True)
+        instruments = page.split('id="instrument">')[1].split("</section>")[0]
+        active, retired = instruments.split("<details")
+        self.assertNotIn(f"Instrument {key}</a>", active)
+        self.assertIn(f"Instrument {key}</a>", retired)
+        self.assertIn("Retired instruments (", retired)
+        self.assertEqual(page.count("<summary>Retired "), 4)
+        self.assertEqual(page.count("<th>ID</th>"), 9)
+        self.assertNotIn("<details", page.split('id="search_database">')[1].split("</section>")[0])
 
     @patch("menu.mail.smtplib.SMTP")
     def test_email(self, smtp):

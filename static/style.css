@@ -95,3 +95,5 @@ summary { cursor:pointer; font-weight:bold }
 #barcode-format { max-width:min(32rem,80vw); padding:1.5rem; border:0; border-radius:.5rem; color:inherit }
 #barcode-format h2 { margin-top:0 }
 #barcode-format::backdrop { background:rgb(25 52 74 / 45%) }
+.configuration-links { display:flex; flex-wrap:wrap; gap:.5rem }
+.configuration-section td .id-button { box-sizing:border-box; width:13rem; text-align:center }
