@@ -89,6 +89,10 @@ summary { cursor:pointer; font-weight:bold }
 
 .file-group > .sample-form { padding:1rem }
 .sharing-url { overflow-wrap:anywhere }
+.sharing-url .copy-link { display:inline-flex; vertical-align:middle; padding:.25rem; background:transparent; color:#145b82; border:0 }
+.sharing-url .copy-link:hover, .sharing-url .copy-link:focus-visible { background:#dbeaf3 }
+.sharing-url [role=status]:empty { display:none }
+.sharing-url [role=status] { padding:.15rem .4rem }
 
 .month-picker { border:0; margin:0; padding:0; display:flex; gap:.5rem }
 .month-picker legend { padding:0 }

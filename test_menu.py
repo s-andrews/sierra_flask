@@ -683,6 +683,7 @@ class MenuTests(unittest.TestCase):
         for title in ("Add a note", "Create a new sharing link"):
             self.assertIn(f'<details class="file-group">\n<summary><h3>{title}</h3>'.encode(), page)
         self.assertIn(b"No sharing links", page)
+        self.assertNotIn(b'class="copy-link"', page)
         self.assertEqual(self.submit("/add_authkey", sample_id=key, message="Review"), url + "#sharing")
         with app.app_context():
             link_id, token, author = one("SELECT id,authkey,person_id FROM sample_auth_key WHERE sample_id=%s", key)
@@ -690,6 +691,7 @@ class MenuTests(unittest.TestCase):
         shared = f"{url}&authkey={token}"
         response = self.client.get(url)
         self.assertIn(b"Review", response.data)
+        self.assertIn(b'class="copy-link" aria-label="Copy sharing link"', response.data)
         self.assertIn(token.encode(), response.data)
         self.assertTrue(response.cache_control.no_store)
         guest = app.test_client()
