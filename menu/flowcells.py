@@ -74,9 +74,9 @@ def layout(key):
         flash(f"Sample {sample_id} removed from flowcell {serial}.")
         return redirect(f"/new_flowcell?flowcell_id={key}")
     assignments = {number: [] for number in range(1, capacity + 1)}
-    for number, lane_id, sample_id, _ in occupied:
+    for number, lane_id, sample_id, name in occupied:
         if number in assignments:
-            assignments[number].append((lane_id, sample_id))
+            assignments[number].append((lane_id, sample_id, name))
     default_lane = next((number for number, entries in assignments.items() if not entries), 1)
     choices = {}
     if not run_id and not run:
@@ -95,10 +95,10 @@ def layout(key):
                 raise BadRequest("That lane or sample is unavailable.")
             entries = assignments[number]
             if entries:
-                snapshot = ",".join(str(lane_id) for lane_id, _ in entries)
+                snapshot = ",".join(str(lane_id) for lane_id, _, _ in entries)
                 if request.form.get("confirmed_assignments") != snapshot:
                     raise BadRequest("Confirm the current lane assignments before adding another sample.")
-            assign_sample(key, number, sample, [sid for _, sid in entries])
+            assign_sample(key, number, sample, [sid for _, sid, _ in entries])
         except BarcodeClash as error:
             flash(f"Barcode clash on lane {number}. {error} Sample {sample} was not added.", "error")
         except BadRequest as error:
@@ -106,7 +106,7 @@ def layout(key):
             destination = f" to lane {number}" if number else ""
             flash(f"{subject} was not added{destination}. {error.description}", "error")
         return redirect(f"/new_flowcell?flowcell_id={key}")
-    return render_template("layout.html", serial=serial, title=title, occupied=occupied, choices=choices,
+    return render_template("layout.html", title=title, occupied=occupied, choices=choices,
                            assignments=assignments, default_lane=default_lane, key=key, run=run, run_id=run_id)
 
 

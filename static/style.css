@@ -97,3 +97,8 @@ summary { cursor:pointer; font-weight:bold }
 #barcode-format::backdrop { background:rgb(25 52 74 / 45%) }
 .configuration-links { display:flex; flex-wrap:wrap; gap:.5rem }
 .configuration-section td .id-button { box-sizing:border-box; width:13rem; text-align:center }
+.new-flowcell { width:fit-content; max-width:100% }
+.new-flowcell :is(input,select) { box-sizing:border-box; width:100% }
+.empty-lane { text-align:center }
+.create-run { margin-top:1rem }
+#assign-sample .fields label { min-width:0; max-width:100% }

@@ -408,14 +408,20 @@ class MenuTests(unittest.TestCase):
         self.assertIn(layout.encode(), homepage)
         form = f"/create_run?flowcell_id={cell}"
         button = b"Create a Run from this Flowcell"
-        self.assertNotIn(button, self.client.get(layout).data)
+        empty = b'<td class="empty-lane" colspan="4">Empty</td>'
+        editor = self.client.get(layout).data
+        self.assertNotIn(button, editor)
+        self.assertEqual(editor.count(empty), 3)
         self.assertEqual(self.client.get(form).status_code, 400)
         for owner, name in enumerate(("Alpha", "Beta"), 1):
             with app.app_context():
                 sample = write("""INSERT INTO sample (person_id,users_sample_name,run_type_id,lanes_required,
                                passed_qc_date) VALUES (%s,%s,%s,1,NOW())""", owner, name, kind)
             self.submit(layout, sample_id=sample, lane_number=owner)
-            self.assertIn(button, self.client.get(layout).data)
+            editor = self.client.get(layout).data
+            self.assertIn(button, editor)
+            self.assertEqual(editor.count(empty), 3 - owner)
+            self.assertIn(b"<td>3</td>" + empty, editor)
         self.assertIn(b"No active instruments", self.client.get(form).data)
         with app.app_context():
             for serial, available, retired in (("Offline", 0, 0), ("Retired", 1, 1), ("M01", 1, 0)):
