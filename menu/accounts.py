@@ -5,7 +5,7 @@ import string
 from flask import abort, flash, redirect, render_template, request, session
 from werkzeug.exceptions import BadRequest
 
-from sierra import check_password, generate_hash
+from sierra import check_password, database, generate_hash
 from . import admin_only, flag, menu, one, required, rows, settings, write
 from .mail import send_mail
 
@@ -33,9 +33,11 @@ def save_details(person_id):
     if session["is_admin"]:
         email = account_email(person_id)
         admin = flag("make_admin")
-        write("""UPDATE person SET first_name=%s,last_name=%s,phone=%s,email=%s,
-                 is_admin=%s,anonymous=%s WHERE id=%s""",
-              first, last, phone, email, admin, flag("anonymous"), person_id)
+        # Invalidate links sent to the previous address when correcting an email.
+        write("""UPDATE person p LEFT JOIN password_reset r ON r.person_id=p.id AND p.email<>%s
+                 SET p.first_name=%s,p.last_name=%s,p.phone=%s,p.email=%s,p.is_admin=%s,p.anonymous=%s,
+                     r.secret=NULL,r.date=NULL,r.password=NULL WHERE p.id=%s""",
+              email, first, last, phone, email, admin, flag("anonymous"), person_id)
         if person_id == session["person_id"]:
             session.update(email=email, is_admin=bool(admin))
     else:
@@ -57,7 +59,6 @@ def new_account():
     first, last, phone = account_fields()
     email = account_email()
     if signup:
-        password = confirmed_password()
         # Only the first public registration on an empty installation is an admin.
         person_id = write("""INSERT INTO person (first_name,last_name,email,phone,is_admin)
                            SELECT %s,%s,%s,%s,COUNT(*)=0 FROM person""",
@@ -67,14 +68,12 @@ def new_account():
                            VALUES (%s,%s,%s,%s,%s)""", first, last, email, phone, flag("make_admin"))
     write("INSERT INTO person_permission (owner_person_id,permission_person_id) VALUES (%s,%s)",
           person_id, person_id)
-    if signup:
-        if not send_confirmation(person_id, email, password, signup=True):
-            flash("Account created, but email delivery failed. Use Set or reset your password to try again.")
-        else:
-            flash("Check your email and confirm your new account within 24 hours before signing in.")
-        return redirect("/")
-    flash("User created. The account needs a password reset before first login.")
-    return redirect(f"/change_details?person_id={person_id}")
+    if send_password_link(person_id, email, signup=True):
+        flash("Check your email to set your password within 24 hours." if signup else
+              "User created. A password setup link was emailed to the new user.")
+    else:
+        flash("Account created, but email delivery failed. Use Set or reset your password to try again.", "error")
+    return redirect("/" if signup else f"/change_details?person_id={person_id}")
 
 
 @menu.route("/change_details", methods=["GET", "POST"])
@@ -99,7 +98,9 @@ def details():
             password = request.form.get("password")
             if not password or password != request.form.get("password2"):
                 raise BadRequest("Enter the same new password twice.")
-            write("UPDATE person SET password=%s WHERE id=%s", new_hash(password), person_id)
+            write("""UPDATE person p LEFT JOIN password_reset r ON r.person_id=p.id
+                     SET p.password=%s,r.secret=NULL,r.date=NULL,r.password=NULL WHERE p.id=%s""",
+                  new_hash(password), person_id)
         elif action == "grant":
             target = one("SELECT id FROM person WHERE email=%s", required("email"))
             if not target:
@@ -137,15 +138,16 @@ def confirmed_password():
     return password
 
 
-def send_confirmation(person_id, email, password, *, signup=False):
+def send_password_link(person_id, email, *, signup=False):
     secret = secrets.token_hex(20)
-    write("""INSERT INTO password_reset (person_id,date,secret,password) VALUES (%s,NOW(),%s,%s)
-             ON DUPLICATE KEY UPDATE date=NOW(),secret=VALUES(secret),password=VALUES(password)""",
-          person_id, secret, new_hash(password))
+    write("""INSERT INTO password_reset (person_id,date,secret,password) VALUES (%s,NOW(),%s,NULL)
+             ON DUPLICATE KEY UPDATE date=NOW(),secret=VALUES(secret),password=NULL""",
+          person_id, secret)
     base = settings.get("FLASK_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
     link = f"{base}/reset_password?person_id={person_id}&secret={secret}"
-    subject = "Confirm your new Sierra account" if signup else "Confirm your password"
-    body = f"{subject} within 24 hours at {link}\nIgnore this email if you did not request this."
+    subject = "Set your new Sierra account password" if signup else "Reset your Sierra password"
+    body = (f"{subject} using this link within 24 hours.\n\n{link}\n\n"
+            "If you did not expect this email, you can ignore it.")
     try:
         send_mail(subject, body, [email], private=True)
     except (KeyError, OSError, ValueError):
@@ -159,14 +161,13 @@ def send_confirmation(person_id, email, password, *, signup=False):
 def password_reset():
     if request.method == "GET":
         return render_template("reset.html")
-    password = confirmed_password()
     email = required("email")
     person = one("SELECT id,email FROM person WHERE email=%s", email)
     if person and not one("""SELECT id FROM password_reset WHERE person_id=%s
                             AND date > NOW()-INTERVAL 30 MINUTE""", person[0]):
-        if not send_confirmation(person[0], person[1], password):
+        if not send_password_link(person[0], person[1]):
             return render_template("error.html", message="Email delivery failed. Check the SMTP settings."), 502
-    flash("If the account exists, check its email for a confirmation link. Requests are limited to one per 30 minutes.")
+    flash("If the account exists, check your email for a link to set your password. Requests are limited to one per 30 minutes.")
     return redirect("/")
 
 
@@ -174,14 +175,24 @@ def password_reset():
 def activate():
     key = request.args.get("person_id", type=int)
     secret = request.args.get("secret", "")
+    invalid = "This password link is invalid or expired. Request a new link from the login page."
     if not secret or not one("""SELECT id FROM password_reset WHERE person_id=%s AND BINARY secret=%s
                                AND date>NOW()-INTERVAL 1 DAY""", key, secret):
-        raise BadRequest("The confirmation link is invalid or expired.")
+        raise BadRequest(invalid)
     if request.method == "GET":
-        return render_template("reset.html", confirm=True)
-    write("""UPDATE person p JOIN password_reset r ON r.person_id=p.id
-             SET p.password=r.password,r.secret=NULL,r.date=NULL
-             WHERE p.id=%s AND BINARY r.secret=%s AND r.date>NOW()-INTERVAL 1 DAY""", key, secret)
+        return render_template("reset.html", set_password=True)
+    try:
+        password = confirmed_password()
+    except BadRequest as error:
+        return render_template("reset.html", set_password=True, password_error=error.description), 400
+    # Consume the link in the same update so only one submission can succeed.
+    with database().cursor() as cursor:
+        cursor.execute("""UPDATE person p JOIN password_reset r ON r.person_id=p.id
+                          SET p.password=%s,r.secret=NULL,r.date=NULL,r.password=NULL
+                          WHERE p.id=%s AND BINARY r.secret=%s AND r.date>NOW()-INTERVAL 1 DAY""",
+                       (new_hash(password), key, secret))
+        if not cursor.rowcount:
+            raise BadRequest(invalid)
     session.clear()
-    flash("Password activated. Sign in with your new password.")
+    flash("Password saved. Sign in with your new password.")
     return redirect("/")

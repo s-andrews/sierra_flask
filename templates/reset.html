@@ -1,15 +1,16 @@
 {% extends "base.html" %}
 {% import "forms.html" as f with context %}
 {% block content %}
-<h1>Set your password</h1>
+<h1>{{ 'Set your password' if set_password else 'Set or reset your password' }}</h1>
 <form method="post">{{ f.token() }}
-{% if confirm %}
-<button>Confirm new password</button>
+{% if set_password %}
+{% if password_error %}<p role="alert">{{ password_error }}</p>{% endif %}
+<label>New password (at least 8 characters)<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+<label>Repeat password<input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
+<button>Set password</button>
 {% else %}
 {{ f.field('email','Account email',type='email',required=true) }}
-{{ f.field('password','New password (at least eight characters)',type='password',required=true) }}
-{{ f.field('password2','Repeat password',type='password',required=true) }}
-<button>Email confirmation link</button>
+<button>Email me a password link</button>
 {% endif %}
 </form>
 {% endblock %}

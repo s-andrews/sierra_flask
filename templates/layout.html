@@ -1,22 +1,24 @@
 {% extends "base.html" %}
 {% import "forms.html" as f with context %}
 {% block content %}
-<h1>Flowcell {{ serial }}</h1><p>{{ title }}</p>
+<h1>Flowcell {{ key }} {{ title }}</h1>
 {% if run or run_id %}
 {{ f.table(['Lane','Lane ID','Sample ID','Sample'],occupied,lane_column=1,lane_buttons=true) }}
 {% else %}
 <table>
 <thead><tr><th>Lane</th><th>Lane ID</th><th>Sample ID</th><th>Sample</th><th>Remove Sample</th></tr></thead>
 <tbody>
-{% for number, lane_id, sample_id, name in occupied %}
+{% for number, entries in assignments.items() %}
+{% for lane_id, sample_id, name in entries %}
 <tr>
 <td>{{ number }}</td><td>{{ lane_id }}</td><td>{{ sample_id }}</td><td>{{ name }}</td>
 <td><form method="post">{{ f.token() }}
-<button name="remove_lane" value="{{ lane_id }}" aria-label="Remove sample from lane {{ number }}">Remove</button>
+<button name="remove_lane" value="{{ lane_id }}" aria-label="Remove sample {{ sample_id }} from lane {{ number }}">Remove</button>
 </form></td>
 </tr>
 {% else %}
-<tr><td colspan="5">No samples assigned</td></tr>
+<tr><td>{{ number }}</td><td class="empty-lane" colspan="4">Empty</td></tr>
+{% endfor %}
 {% endfor %}
 </tbody>
 </table>
@@ -28,17 +30,42 @@
 <p>Run {{ run_id }} is already linked to this flowcell.</p>
 {% else %}
 {% if occupied %}
-<form method="get" action="{{ url_for('menu.create_run') }}">
+<form class="create-run" method="get" action="{{ url_for('menu.create_run') }}">
 <input type="hidden" name="flowcell_id" value="{{ key }}">
 <button>Create a Run from this Flowcell</button>
 </form>
 {% endif %}
 {% if choices %}
-<h2>Add lane</h2>
-<form method="post">{{ f.token() }}
-<label>Lane<select name="lane_number">{% for number in free %}<option>{{ number }}</option>{% endfor %}</select></label>
-{{ f.select('sample_id','Sample',choices.items(),empty='Select sample') }}
-<button>Add lane</button></form>
-{% elif free %}<p>No available samples</p>{% else %}<p>All lanes assigned</p>{% endif %}
+<h2>Add sample to lane</h2>
+<form id="assign-sample" method="post">{{ f.token() }}
+<input type="hidden" name="confirmed_assignments" value="">
+<div class="fields">
+<label>Lane<select name="lane_number">
+{% for number, entries in assignments.items() %}
+<option value="{{ number }}" data-assignments="{{ entries|map(attribute=0)|join(',') }}"{% if number == default_lane %} selected{% endif %}>
+{{ number }} · {% if entries %}{{ entries|length }} sample{{ 's' if entries|length != 1 else '' }}{% else %}Empty{% endif %}
+</option>
+{% endfor %}
+</select></label>
+<label>Sample<select name="sample_id" required>
+<option value="">Select sample</option>
+{% for id, label in choices.items() %}<option value="{{ id }}">{{ label }}</option>{% endfor %}
+</select></label>
+</div>
+<button>Add sample</button></form>
+<script>
+document.getElementById('assign-sample').addEventListener('submit', event => {
+    const fields = event.currentTarget.elements;
+    const assignments = fields.lane_number.selectedOptions[0].dataset.assignments;
+    fields.confirmed_assignments.value = '';
+    if (!assignments) return;
+    if (!window.confirm('You are adding multiple samples to the same lane - are you sure you want to do this')) {
+        event.preventDefault();
+        return;
+    }
+    fields.confirmed_assignments.value = assignments;
+});
+</script>
+{% else %}<p>No available samples</p>{% endif %}
 {% endif %}
 {% endblock %}

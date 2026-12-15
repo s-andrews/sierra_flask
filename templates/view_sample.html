@@ -82,6 +82,13 @@
 <td class="sharing-url">
 {% set address = url_for('menu.view_sample', sample_id=sample.id, authkey=link.authkey, _external=true) %}
 <a href="{{ address }}" rel="noreferrer">{{ address }}</a>
+<button type="button" class="copy-link" aria-label="Copy sharing link" title="Copy sharing link">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+<rect x="8" y="8" width="13" height="13" rx="2"/>
+<path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/>
+</svg>
+</button>
+<span role="status"></span>
 </td>
 <td>{{ link.message or '—' }}</td>
 <td>
@@ -97,6 +104,36 @@
 {% else %}<tr><td colspan="3">No sharing links</td></tr>{% endfor %}
 </tbody>
 </table>
+<script>
+for (const button of document.querySelectorAll('.copy-link')) {
+    const link = button.previousElementSibling;
+    const status = button.nextElementSibling;
+    let timer;
+    button.addEventListener('click', async () => {
+        clearTimeout(timer);
+        try {
+            await navigator.clipboard.writeText(link.href);
+        } catch {
+            // HTTP deployments may lack the Clipboard API.
+            const selection = window.getSelection();
+            selection.selectAllChildren(link);
+            let copied = false;
+            try {
+                copied = document.execCommand('copy');
+            } catch {
+                // Leave the address selected for manual copying.
+            }
+            if (!copied) {
+                status.textContent = 'Copy the selected link manually.';
+                return;
+            }
+            selection.removeAllRanges();
+        }
+        status.textContent = 'Copied!';
+        timer = setTimeout(() => { status.textContent = ''; }, 2000);
+    });
+}
+</script>
 <details class="file-group">
 <summary><h3>Create a new sharing link</h3></summary>
 <form class="sample-form" method="post" action="{{ url_for('menu.add_authkey') }}">

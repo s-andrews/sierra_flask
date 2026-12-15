@@ -38,8 +38,10 @@ Set PUBLIC_QUEUE to 1 to allow regular users to see the public queue.
 Configure SMTP_SERVER, MAILS_FROM_ADDRESS and optional SMTP_USERNAME and
 SMTP_PASSWORD before sending mail. Set FLASK_BASE_URL to the externally
 reachable Flask URL for password setup links. It defaults to
-http://127.0.0.1:5000. Users created by an administrator can choose
-“Set or reset your password” on the login page and confirm via email.
+http://127.0.0.1:5000. All new accounts, including those created by administrators,
+receive a single-use email link to set a password. Links expire after 24 hours.
+Users can request a fresh link from “Set or reset your password” on the login
+page once every 30 minutes. Existing passwords remain valid until replaced.
 
 ## Sample attachments
 

@@ -15,7 +15,7 @@ from unittest.mock import patch
 import pymysql
 
 from app import app, settings
-from menu import one, write
+from menu import one, rows, write
 
 SQL = Path(__file__).resolve().parent.parent / "sierra/SQL"
 AVAILABLE = all(shutil.which(cmd) for cmd in ("mariadbd", "mariadb-install-db", "mariadb"))
@@ -115,22 +115,59 @@ class MenuTests(unittest.TestCase):
     def test_account(self, smtp):
         self.submit("/new_account", first_name="New", last_name="User", email="new@example.org")
         self.client.post("/logout")
-        self.client.get("/password_reset")
-        self.submit("/password_reset", email="new@example.org", password="password1", password2="password1")
-        message = smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
-        url = re.search(r"/reset_password\?\S+", message.get_content())[0]
+        server = smtp.return_value.__enter__.return_value
+
+        def emailed_link():
+            message = server.send_message.call_args.args[0]
+            self.assertEqual(message["To"], "new@example.org")
+            return re.search(r"/reset_password\?\S+", message.get_content())[0]
+
+        setup = emailed_link()
+        self.assertIn(b'name="password2"', self.client.get(setup).data)
+        self.submit(setup, password="original", password2="original")
+        self.assertEqual(self.client.get(setup).status_code, 400)
+        self.assertNotIn(b'type="password"', self.client.get("/password_reset").data)
+        self.submit("/password_reset", email="new@example.org")
+        url = emailed_link()
+        self.assertNotEqual(url, setup)
+        self.submit("/password_reset", email="new@example.org")
+        self.assertEqual(server.send_message.call_count, 2)
+        with app.app_context():
+            stored, pending = one("""SELECT p.password,r.password FROM person p JOIN password_reset r
+                                     ON r.person_id=p.id WHERE p.email='new@example.org'""")
+            self.assertTrue(stored)
+            self.assertIsNone(pending)
+        old = dict(email="new@example.org", password="original")
+        self.assertEqual(app.test_client().post("/process_login", data=old).status_code, 302)
         self.assertEqual(self.client.get(url).status_code, 200)
-        self.submit(url)
+        self.submit(url, password="password1", password2="password1")
         self.assertEqual(self.client.get(url).status_code, 400)
+        self.assertEqual(self.client.post("/process_login", data=old).status_code, 401)
         response = self.client.post("/process_login", data=dict(email="new@example.org", password="password1"))
         self.assertEqual(response.status_code, 302)
         self.client.get("/change_details")
         self.submit("/change_details", action="password", old_password="password1", password="password2", password2="password2")
 
+    @patch("menu.accounts.send_mail")
+    def test_correct_account_email(self, mail):
+        details = dict(first_name="New", last_name="User", email="typo@example.org")
+        edit = self.submit("/new_account", **details)
+        link = re.search(r"/reset_password\?\S+", mail.call_args.args[1])[0]
+        self.submit(edit, action="save", **details)
+        self.assertEqual(self.client.get(link).status_code, 200)
+        details["email"] = "corrected@example.org"
+        self.submit(edit, action="save", **details)
+        self.assertEqual(self.client.get(link).status_code, 400)
+
     def test_config(self):
         self.submit("/configuration/instrument", description="Example", links="1")
         with app.app_context():
             key = one("SELECT instrument_id FROM run_type_instrument")[0]
+        page = self.client.get("/configuration").get_data(as_text=True)
+        self.assertIn('<a class="id-button" href="#instrument">Instruments</a>', page)
+        self.assertIn('<a class="id-button" href="/configuration/run_type">Add new run type</a>', page)
+        self.assertIn(f'<a class="id-button" href="/configuration/instrument?id={key}">Instrument {key}</a>', page)
+        self.assertIn('<a class="id-button" href="/configuration/run_type?id=1">Run type 1</a>', page)
         self.submit(f"/configuration/instrument?id={key}", description="Updated")
         with app.app_context():
             self.assertIsNone(one("SELECT id FROM run_type_instrument WHERE instrument_id=%s", key))
@@ -138,7 +175,17 @@ class MenuTests(unittest.TestCase):
                               ("adapter", dict(name="Example")), ("search_database", dict(species="Example")),
                               ("run_type", dict(name="Example", lanes="2"))):
             self.submit("/configuration/" + table, **fields)
-        self.assertEqual(self.client.get("/configuration").status_code, 200)
+        with app.app_context():
+            write("UPDATE instrument SET retired=1 WHERE id=%s", key)
+        page = self.client.get("/configuration").get_data(as_text=True)
+        instruments = page.split('id="instrument">')[1].split("</section>")[0]
+        active, retired = instruments.split("<details")
+        self.assertNotIn(f"Instrument {key}</a>", active)
+        self.assertIn(f"Instrument {key}</a>", retired)
+        self.assertIn("Retired instruments (", retired)
+        self.assertEqual(page.count("<summary>Retired "), 4)
+        self.assertEqual(page.count("<th>ID</th>"), 9)
+        self.assertNotIn("<details", page.split('id="search_database">')[1].split("</section>")[0])
 
     @patch("menu.mail.smtplib.SMTP")
     def test_email(self, smtp):
@@ -275,6 +322,46 @@ class MenuTests(unittest.TestCase):
                 self.assertIn(b"run folder is missing", self.client.get(page).data)
                 self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_shared_lane_files(self):
+        with app.app_context():
+            sample = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Shared lane')")
+            other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Other sample')")
+            cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (1,2)")
+            write("INSERT INTO run (flowcell_id,run_folder_name,date) VALUES (%s,'shared',NOW())", cell)
+            lane = write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, sample)
+            write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,2)", cell, other)
+            write("INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode,name) VALUES (%s,'AAAA:TTTT','CCCC','A')", sample)
+            write("INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode,name) VALUES (%s,'AAAA','GGGG','B')", other)
+            write("INSERT INTO sample_auth_key (sample_id,authkey) VALUES (%s,'SharedKey')", sample)
+        with tempfile.TemporaryDirectory() as root, patch.dict(settings, DATA_FOLDER=root):
+            folder = Path(root) / "shared/Unaligned/Project_Test/Sample_lane1"
+            folder.mkdir(parents=True)
+            page = f"/view_lane?lane_id={lane}"
+            base = f"/send_file/{lane}/Unaligned/Project_Test/Sample_lane1/"
+            allowed = ["lane1_AAAA_CCCC_L001_R1.fastq.gz", "lane1_TTTT_CCCC_L001_R2.fastq.gz"]
+            excluded = ["lane1_AAAA_GGGG_L001_R1.fastq.gz", "lane1_L001_other.bam",
+                        "lane1_TAAAA_CCCC_L001_R1.fastq.gz", "lane1_CCCC_AAAA_L001_R1.fastq.gz"]
+            for name in allowed + excluded:
+                (folder / name).write_bytes(b"data")
+            self.sign_in(2)
+            self.assertIn(b"lane1_L001_other.bam", self.client.get(page).data)
+            with app.app_context():
+                write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, other)
+            for client, query in [(self.client, ""), (app.test_client(), "authkey=SharedKey")]:
+                data = client.get(page + "&" + query).data
+                self.assertNotIn(b"BAM format mapped reads", data)
+                for name in allowed + excluded:
+                    visible = name in allowed
+                    self.assertEqual(name.encode() in data, visible, name)
+                    with client.get(base + name + "?" + query) as response:
+                        self.assertEqual(response.status_code, 200 if visible else 404, name)
+            self.sign_in(1)
+            data = self.client.get(page).data
+            for name in allowed + excluded:
+                self.assertIn(name.encode(), data)
+            with self.client.get(base + excluded[1]) as response:
+                self.assertEqual(response.status_code, 200)
+
     def test_queue_actions(self):
         with app.app_context():
             key = write("INSERT INTO sample (person_id,run_type_id,users_sample_name,lanes_required) VALUES (2,1,'Queue test',1)")
@@ -353,14 +440,20 @@ class MenuTests(unittest.TestCase):
         self.assertIn(layout.encode(), homepage)
         form = f"/create_run?flowcell_id={cell}"
         button = b"Create a Run from this Flowcell"
-        self.assertNotIn(button, self.client.get(layout).data)
+        empty = b'<td class="empty-lane" colspan="4">Empty</td>'
+        editor = self.client.get(layout).data
+        self.assertNotIn(button, editor)
+        self.assertEqual(editor.count(empty), 3)
         self.assertEqual(self.client.get(form).status_code, 400)
         for owner, name in enumerate(("Alpha", "Beta"), 1):
             with app.app_context():
                 sample = write("""INSERT INTO sample (person_id,users_sample_name,run_type_id,lanes_required,
                                passed_qc_date) VALUES (%s,%s,%s,1,NOW())""", owner, name, kind)
             self.submit(layout, sample_id=sample, lane_number=owner)
-            self.assertIn(button, self.client.get(layout).data)
+            editor = self.client.get(layout).data
+            self.assertIn(button, editor)
+            self.assertEqual(editor.count(empty), 3 - owner)
+            self.assertIn(b"<td>3</td>" + empty, editor)
         self.assertIn(b"No active instruments", self.client.get(form).data)
         with app.app_context():
             for serial, available, retired in (("Offline", 0, 0), ("Retired", 1, 1), ("M01", 1, 0)):
@@ -373,7 +466,12 @@ class MenuTests(unittest.TestCase):
         self.assertNotIn(b"Retired", page)
         data = dict(flowcell_id=cell, machine_id=machine, run_folder="custom", date=date.today().isoformat())
         self.sign_in(2)
-        self.assertNotIn(b"Pending Flowcells", self.client.get("/").data)
+        homepage = self.client.get("/").data
+        self.assertNotIn(b"Pending Flowcells", homepage)
+        active = homepage.split(b"My active samples")[1].split(b"</table>")[0]
+        self.assertIn(b"<td>Beta</td>", active)
+        self.assertNotIn(b"<td>Alpha</td>", active)
+        self.assertIn(b"<td>0 / 1</td>", active.split(b"<td>Beta</td>")[1].split(b"</tr>")[0])
         self.assertEqual(self.client.get(form).status_code, 403)
         self.assertEqual(self.client.post("/create_run", data=dict(data, csrf="test")).status_code, 403)
         self.sign_in(1)
@@ -383,7 +481,11 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(response.status_code, 400)
         mail.assert_not_called()
         self.assertEqual(self.submit("/create_run", **data), "/")
-        self.assertNotIn(layout.encode(), self.client.get("/").data)
+        homepage = self.client.get("/").data
+        self.assertNotIn(layout.encode(), homepage)
+        active = homepage.split(b"My active samples")[1].split(b"</table>")[0]
+        self.assertNotIn(b"<td>Alpha</td>", active)
+        self.assertIn(b"<td>Alpha</td>", homepage.split(b"Recent results")[1])
         with app.app_context():
             self.assertEqual(one("""SELECT run.instrument_id,run.run_folder_name FROM run JOIN flowcell
                                 ON flowcell.run_id=run.id WHERE flowcell.id=%s AND run.flowcell_id=%s""",
@@ -426,15 +528,11 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b'new_account">Create New Account', login)
         form = self.client.get("/new_account").data
         self.assertNotIn(b"make_admin", form)
-        self.assertIn(b'name="password2"', form)
+        self.assertNotIn(b'type="password"', form)
         email = "signup@example.org"
-        data = dict(email=email, first_name="Test", last_name="Signup", password="password1",
-                    password2="password1", make_admin="1")
+        data = dict(email=email, first_name="Test", last_name="Signup", make_admin="1")
         with self.client.session_transaction() as state:
             token = state["csrf"]
-        invalid = dict(data, csrf=token, password2="different")
-        self.assertEqual(self.client.post("/new_account", data=invalid).status_code, 400)
-        mail.assert_not_called()
         self.submit("/new_account", **data)
         mail.assert_called_once()
         self.assertEqual(mail.call_args.args[2], [email])
@@ -447,9 +545,33 @@ class MenuTests(unittest.TestCase):
         credentials = dict(email=email, password="password1")
         self.assertEqual(self.client.post("/process_login", data=credentials).status_code, 401)
         link = re.search(r"/reset_password\?\S+", mail.call_args.args[1])[0]
-        self.submit(link)
+        page = self.client.get(link)
+        self.assertTrue(page.cache_control.no_store)
+        self.assertIn(b'name="password2"', page.data)
+        for password, repeat in (("short", "short"), ("password1", "different")):
+            result = self.client.post(link, data=dict(csrf=token, password=password, password2=repeat))
+            self.assertEqual(result.status_code, 400)
+            self.assertIn(b'name="password2"', result.data)
+        with app.app_context():
+            self.assertEqual(one("SELECT password FROM password_reset WHERE person_id=%s", key), (None,))
+        self.submit(link, password="password1", password2="password1")
         self.assertEqual(self.client.post("/process_login", data=credentials).status_code, 302)
         self.assertIn(b"<nav>", self.client.get("/").data)
+
+    @patch("menu.accounts.send_mail")
+    def test_expired_password_link(self, mail):
+        self.client = app.test_client()
+        self.client.get("/password_reset")
+        with app.app_context():
+            email = one("SELECT email FROM person WHERE id=2")[0]
+        self.submit("/password_reset", email=email)
+        link = re.search(r"/reset_password\?\S+", mail.call_args.args[1])[0]
+        with app.app_context():
+            write("UPDATE password_reset SET date=NOW()-INTERVAL 25 HOUR WHERE person_id=2")
+        self.assertEqual(self.client.get(link).status_code, 400)
+        with self.client.session_transaction() as state:
+            data = dict(csrf=state["csrf"], password="password1", password2="password1")
+        self.assertEqual(self.client.post(link, data=data).status_code, 400)
 
     def test_run_type_groups(self):
         with app.app_context():
@@ -613,6 +735,7 @@ class MenuTests(unittest.TestCase):
         for title in ("Add a note", "Create a new sharing link"):
             self.assertIn(f'<details class="file-group">\n<summary><h3>{title}</h3>'.encode(), page)
         self.assertIn(b"No sharing links", page)
+        self.assertNotIn(b'class="copy-link"', page)
         self.assertEqual(self.submit("/add_authkey", sample_id=key, message="Review"), url + "#sharing")
         with app.app_context():
             link_id, token, author = one("SELECT id,authkey,person_id FROM sample_auth_key WHERE sample_id=%s", key)
@@ -620,6 +743,7 @@ class MenuTests(unittest.TestCase):
         shared = f"{url}&authkey={token}"
         response = self.client.get(url)
         self.assertIn(b"Review", response.data)
+        self.assertIn(b'class="copy-link" aria-label="Copy sharing link"', response.data)
         self.assertIn(token.encode(), response.data)
         self.assertTrue(response.cache_control.no_store)
         guest = app.test_client()
@@ -704,3 +828,96 @@ class MenuTests(unittest.TestCase):
             self.assertIn(included, results)
             self.assertNotIn(excluded, results)
             self.assertNotIn("DifferentOwner", results)
+
+    def test_shared_lane(self):
+        def make_sample(label, pairs):
+            with app.app_context():
+                key = write("""INSERT INTO sample (person_id,users_sample_name,run_type_id,lanes_required,
+                            passed_qc_date) VALUES (2,%s,1,1,NOW())""", label)
+                for first, second in pairs:
+                    write("""INSERT INTO barcode (sample_id,5_prime_barcode,3_prime_barcode)
+                             VALUES (%s,%s,%s)""", key, first, second)
+                return key
+
+        first = make_sample("Primary", [("AA", "CC")])
+        second = make_sample("Additional", [("AA", "GG")])
+        third = make_sample("Third", [("TT", "GG"), ("CC", "TT")])
+        other = make_sample("Other lane", [])
+        layout = self.submit("/new_flowcell", serial="SharedTest", run_type=1)
+        cell = int(layout.split("=")[1])
+
+        def assignments():
+            with app.app_context():
+                return list(rows("SELECT id,sample_id FROM lane WHERE flowcell_id=%s AND lane_number=1 ORDER BY id", (cell,)))
+
+        def rejected(key, message, confirmed, *, clash=False):
+            before = assignments()
+            response = self.client.post(layout, data=dict(lane_number=1, sample_id=key, csrf="test",
+                                                          confirmed_assignments=confirmed))
+            self.assertEqual(response.location, layout)
+            response = self.client.get(layout)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b'role="alert"', response.data)
+            self.assertIn(b'id="assign-sample"', response.data)
+            self.assertNotIn(b'role="alert"', self.client.get(layout).data)
+            if clash:
+                self.assertIn(b'Barcode clash on lane 1', response.data)
+            else:
+                self.assertIn(f"Sample {key} was not added to lane 1.", response.get_data(as_text=True))
+            self.assertIn(message, response.get_data(as_text=True))
+            self.assertEqual(assignments(), before)
+            with app.app_context():
+                self.assertEqual(one("SELECT is_complete FROM sample WHERE id=%s", key), (0,))
+
+        self.submit(layout, lane_number=1, sample_id=first)
+        page = self.client.get(layout).get_data(as_text=True)
+        self.assertIn('value="2" data-assignments="" selected', page)
+        self.submit(layout, lane_number=2, sample_id=other)
+        lane_id = assignments()[0][0]
+        page = self.client.get(layout).get_data(as_text=True)
+        self.assertIn(f'value="1" data-assignments="{lane_id}" selected', page)
+        self.assertNotIn("All lanes assigned", page)
+        rejected(second, "Confirm", "")
+        self.submit(layout, lane_number=1, sample_id=second, confirmed_assignments=lane_id)
+        rejected(third, "Confirm", lane_id)
+        current = ",".join(str(key) for key, _ in assignments())
+        for label, pairs, message in [
+            ("None", [], "no barcodes"),
+            ("First length", [("G", "GG")], "First barcode length in the lane is 2 bp"),
+            ("Second length", [("GG", "C")], "Second barcode length in the lane is 2 bp"),
+            ("Single", [("GG", None)], "Single and double barcodes"),
+        ]:
+            rejected(make_sample(label, pairs), message, current)
+        for pair, sequence in [(("aa", "cc"), "AA / CC"), (("AA", "GG"), "AA / GG"),
+                               (("TT:AA", "GG"), "AA / GG")]:
+            rejected(make_sample("Conflict", [pair]), sequence, current, clash=True)
+        self.submit(layout, lane_number=1, sample_id=third, confirmed_assignments=current)
+        self.assertEqual([sid for _, sid in assignments()], [first, second, third])
+        self.submit(layout, remove_lane=lane_id)
+        self.assertEqual([sid for _, sid in assignments()], [second, third])
+        with app.app_context():
+            self.assertEqual(one("SELECT is_complete FROM sample WHERE id=%s", first), (0,))
+
+    def test_single_barcode_lengths_with_different_row_counts(self):
+        with app.app_context():
+            cell = write("INSERT INTO flowcell (serial_number,run_type_id,available_lanes) VALUES ('Lengths',1,1)")
+            ids = []
+            for codes in (["AAAA","CCCC"], ["GGGGGG"], ["TTTT"]):
+                sid = write("""INSERT INTO sample (person_id,users_sample_name,run_type_id,lanes_required,
+                            passed_qc_date) VALUES (2,'Lengths',1,1,NOW())""")
+                ids.append(sid)
+                for code in codes:
+                    write("INSERT INTO barcode (sample_id,5_prime_barcode) VALUES (%s,%s)", sid, code)
+        layout = f"/new_flowcell?flowcell_id={cell}"
+        self.submit(layout, lane_number=1, sample_id=ids[0])
+        with app.app_context():
+            lane = one("SELECT id FROM lane WHERE flowcell_id=%s", cell)[0]
+        self.submit(layout, lane_number=1, sample_id=ids[1], confirmed_assignments=lane)
+        page = self.client.get(layout).get_data(as_text=True)
+        self.assertIn("Samples sharing a lane must have barcode sequences of the same length.", page)
+        self.assertIn("First barcode length in the lane is 4 bp.", page)
+        self.assertIn(f"Sample {ids[1]} has 6 bp", page)
+        self.submit(layout, lane_number=1, sample_id=ids[2], confirmed_assignments=lane)
+        with app.app_context():
+            assigned = rows("SELECT sample_id FROM lane WHERE flowcell_id=%s ORDER BY id", (cell,))
+            self.assertEqual([sid for sid, in assigned], [ids[0], ids[2]])

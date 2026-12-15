@@ -26,6 +26,7 @@ input[type=checkbox] { display:inline; width:auto; margin-right:.5rem }
 fieldset,details { border:1px solid #ccdbe3; padding:1rem; margin:1rem 0; min-width:0 }
 summary { cursor:pointer; font-weight:bold }
 [role=status] { background:#e1f6ef; padding:1rem }
+.flash[role=alert] { background:#fbe3e3; border-left:4px solid #b52e2e; padding:1rem }
 .fields { display:flex; flex-wrap:wrap; gap:0 1.5rem }
 .fields input { width:auto; max-width:90% }
 .lane-details, .sample-details { width:auto; overflow-wrap:anywhere }
@@ -52,6 +53,7 @@ summary { cursor:pointer; font-weight:bold }
 .auth-page header img { margin:0; max-width:100% }
 .auth-page main { grid-column:1/-1; text-align:center }
 .auth-page form { width:min(100%,20rem); margin-inline:auto }
+.auth-page label { display:block; text-align:left }
 .auth-page input { width:100%; box-sizing:border-box }
 
 .file-group { padding:0; margin:.6rem 0 }
@@ -88,6 +90,26 @@ summary { cursor:pointer; font-weight:bold }
 
 .file-group > .sample-form { padding:1rem }
 .sharing-url { overflow-wrap:anywhere }
+.sharing-url .copy-link { display:inline-flex; vertical-align:middle; padding:.25rem; background:transparent; color:#145b82; border:0 }
+.sharing-url .copy-link:hover, .sharing-url .copy-link:focus-visible { background:#dbeaf3 }
+.sharing-url [role=status]:empty { display:none }
+.sharing-url [role=status] { padding:.15rem .4rem }
 
 .month-picker { border:0; margin:0; padding:0; display:flex; gap:.5rem }
 .month-picker legend { padding:0 }
+#barcode-format { max-width:min(32rem,80vw); padding:1.5rem; border:0; border-radius:.5rem; color:inherit }
+#barcode-format h2 { margin-top:0 }
+#barcode-format::backdrop { background:rgb(25 52 74 / 45%) }
+.configuration-links { display:flex; flex-wrap:wrap; gap:.5rem }
+.configuration-section td .id-button { box-sizing:border-box; width:13rem; text-align:center }
+.new-flowcell { width:fit-content; max-width:100% }
+.new-flowcell :is(input,select) { box-sizing:border-box; width:100% }
+.empty-lane { text-align:center }
+.create-run { margin-top:1rem }
+#assign-sample .fields label { min-width:0; max-width:100% }
+.lane-filters { align-items:flex-end; gap:.75rem 1rem; margin-bottom:1rem }
+.lane-filters label { min-width:0; max-width:100% }
+.lane-filters select { margin-bottom:0 }
+.lane-filters .filter-actions { display:flex; flex-wrap:wrap; gap:.5rem }
+.lane-filters .id-button { padding-block:.45rem; background:#e5e7eb; border-color:#b9bec5; color:#374151 }
+.lane-filters .id-button:is(:hover,:focus-visible) { background:#d1d5db }

@@ -71,10 +71,7 @@ def home():
         if session["is_admin"] or settings.get("PUBLIC_QUEUE") == "1":
             queue = queue_summary(cursor)
         cursor.execute(ACTIVE_SQL, owner)
-        samples = []
-        for sample in cursor.fetchall():
-            cursor.execute("SELECT count(*) FROM lane WHERE sample_id=%s", (sample[0],))
-            samples.append((*sample, cursor.fetchone()[0]))
+        samples = cursor.fetchall()
         if session["is_admin"]:
             cursor.execute(ADMIN_RESULTS_SQL)
         else:
@@ -103,12 +100,18 @@ WHERE sample.is_complete != 1 and sample.run_type_id=run_type.id
 """
 
 ACTIVE_SQL = """
-SELECT sample.id,sample.users_sample_name,sample.lanes_required,DATE_FORMAT(sample.received_date,'%%e %%b %%Y'),DATE_FORMAT(sample.passed_qc_date,'%%e %%b %%Y'),run_type.name
-FROM sample,run_type
+SELECT sample.id, sample.users_sample_name, sample.lanes_required,
+       DATE_FORMAT(sample.received_date,'%%e %%b %%Y'), DATE_FORMAT(sample.passed_qc_date,'%%e %%b %%Y'),
+       run_type.name, COUNT(flowcell.run_id)
+FROM sample
+JOIN run_type ON sample.run_type_id=run_type.id
+LEFT JOIN lane ON lane.sample_id=sample.id
+LEFT JOIN flowcell ON flowcell.id=lane.flowcell_id
 WHERE sample.person_id=%s
-AND sample.run_type_id=run_type.id
-AND sample.is_complete != 1
-ORDER BY submitted_date DESC
+GROUP BY sample.id, sample.users_sample_name, sample.lanes_required, sample.received_date,
+         sample.passed_qc_date, run_type.name, sample.is_complete, sample.submitted_date
+HAVING sample.is_complete != 1 OR COUNT(lane.id) > COUNT(flowcell.run_id)
+ORDER BY sample.submitted_date DESC
 """
 
 ADMIN_RESULTS_SQL = """
