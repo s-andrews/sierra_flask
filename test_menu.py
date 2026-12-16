@@ -46,6 +46,9 @@ class MenuTests(unittest.TestCase):
             schema += (SQL / (name + "_database.sql")).read_text().split("-- We should")[0]
         # The live schema has an additional field compared with the legacy SQL file.
         schema = schema.replace("is_suitable_control", "run_qc_lane")
+        if "retired" not in schema.split("CREATE TABLE search_database (")[1].split(");")[0]:
+            schema = schema.replace("CREATE TABLE search_database (",
+                                    "CREATE TABLE search_database (retired TINYINT(1) NOT NULL DEFAULT 0,")
         subprocess.run(["mariadb", "--no-defaults", "--protocol=socket", "-uroot", "-S", socket],
                        input=schema, text=True, check=True)
         connect = pymysql.connect
@@ -207,9 +210,50 @@ class MenuTests(unittest.TestCase):
         self.assertNotIn(f"Instrument {key}</a>", active)
         self.assertIn(f"Instrument {key}</a>", retired)
         self.assertIn("Retired instruments (", retired)
-        self.assertEqual(page.count("<summary>Retired "), 4)
-        self.assertEqual(page.count("<th>ID</th>"), 9)
-        self.assertNotIn("<details", page.split('id="search_database">')[1].split("</section>")[0])
+        self.assertEqual(page.count("<summary>Retired "), 5)
+        self.assertEqual(page.count("<th>ID</th>"), 10)
+        self.assertIn("<details", page.split('id="search_database">')[1].split("</section>")[0])
+
+    def test_retired_search_databases(self):
+        config = "/configuration/search_database"
+        self.assertIn(b'name="retired"', self.client.get(config).data)
+        self.submit(config, species="DemoSpecies", assembly="OldBuild", retired=1)
+        with app.app_context():
+            old = one("SELECT id FROM search_database WHERE assembly='OldBuild'")[0]
+            active = write("INSERT INTO search_database (species,assembly) VALUES ('DemoSpecies','NewBuild')")
+        section = self.client.get("/configuration").data.split(b'id="search_database">')[1]
+        self.assertNotIn(b"<th>Retired</th>", section)
+        main, retired = section.split(b"<details", 1)
+        self.assertIn(b"NewBuild", main)
+        self.assertNotIn(b"OldBuild", main)
+        self.assertIn(b"OldBuild", retired)
+        self.assertIn(b'name="retired" value="1" checked', self.client.get(f"{config}?id={old}").data)
+        form = "/edit_sample"
+        page = self.client.get(form).get_data(as_text=True)
+        main, retired = page.split('<optgroup label="Retired search databases">')
+        self.assertIn('label="Active search databases"', main)
+        self.assertIn("DemoSpecies · NewBuild", main)
+        self.assertIn("DemoSpecies · OldBuild", retired)
+        url = self.submit(form, user=2, name="Mapped", type=1, database=old, lanes_required=1)
+        key = int(url.split("=")[-1])
+        edit = f"{form}?sample_id={key}"
+        self.assertIn(f'value="{old}" selected>DemoSpecies'.encode(), self.client.get(edit).data)
+        self.sign_in(2)
+        for route in (form, edit):
+            page = self.client.get(route).data
+            self.assertNotIn(b"OldBuild", page)
+            self.assertIn(b"NewBuild", page)
+            response = self.client.post(route, data=dict(csrf="test", name="Mapped", type=1, database=old))
+            self.assertEqual(response.status_code, 400)
+        self.assertIn(b'Keep current mapping', page)
+        for value, expected in (("keep", old), (active, active), ("", None)):
+            self.submit(edit, name="Mapped", type=1, database=value)
+            with app.app_context():
+                self.assertEqual(one("SELECT search_database_id FROM sample WHERE id=%s", key), (expected,))
+        self.sign_in(1)
+        self.submit(f"{config}?id={old}", species="DemoSpecies", assembly="OldBuild")
+        self.sign_in(2)
+        self.assertIn(b"OldBuild", self.client.get(form).data)
 
     @patch("menu.mail.smtplib.SMTP")
     def test_email(self, smtp):

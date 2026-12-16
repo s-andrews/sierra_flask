@@ -16,11 +16,12 @@
 {% else %}{{ f.select('type','Run type',runs.items(),sample.run_type_id) }}{% endif %}
 {{ f.select('adapter','Adapter',adapters.items(),sample.adapter_id,'Unknown') }}
 <label>Search database<select name="database">
+{% if keep_mapping %}<option value="keep" selected>Keep current mapping</option>{% endif %}
 <option value="">No mapping</option>
-{% for species, assemblies in databases.items() %}
-<optgroup label="{{ species }}">
-{% for id, assembly in assemblies %}
-<option value="{{ id }}"{% if sample.search_database_id == id %} selected{% endif %}>{{ species }}{% if assembly %} · {{ assembly }}{% endif %}</option>
+{% for group, assemblies in databases.items() %}
+<optgroup label="{{ group }}">
+{% for id, label in assemblies %}
+<option value="{{ id }}"{% if sample.search_database_id == id %} selected{% endif %}>{{ label }}</option>
 {% endfor %}
 </optgroup>
 {% endfor %}

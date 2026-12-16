@@ -48,7 +48,7 @@ CONFIG = {
     "run_type": ("Run types", ("name", "lanes", "retired"), "retired,name"),
     "adapter": ("Adapters", ("name", "retired"), "name"),
     "sample_type": ("Sample types", ("name", "description", "retired"), "name"),
-    "search_database": ("Search databases", ("species", "assembly", "folder"), "species,assembly"),
+    "search_database": ("Search databases", ("species", "assembly", "folder", "retired"), "species,assembly"),
 }
 LINKS = {"instrument": ("run_type", "name"), "run_type": ("instrument", "description")}
 
@@ -67,17 +67,12 @@ def configuration():
             extra = f", (SELECT count(*) FROM run_type_instrument WHERE {table}_id={table}.id)"
             headers.append(CONFIG[LINKS[table][0]][0])
         data = rows(f"SELECT {','.join(columns)}{extra} FROM {table} ORDER BY {order}")
-        active = []
-        retired = None
-        if "retired" in columns:
-            index = columns.index("retired")
-            headers.pop(index)
-            retired = []
-            for row in data:
-                target = retired if row[index] else active
-                target.append(row[:index] + row[index + 1:])
-        else:
-            active = data
+        active, retired = [], []
+        index = columns.index("retired")
+        headers.pop(index)
+        for row in data:
+            target = retired if row[index] else active
+            target.append(row[:index] + row[index + 1:])
         sections.append(dict(table=table, title=title, headers=headers, active=active, retired=retired))
     return render_template("configuration.html", sections=sections)
 

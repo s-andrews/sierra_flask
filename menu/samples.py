@@ -117,7 +117,11 @@ def edit_sample():
     runs = options("run_type", sample.get("run_type_id") if editing else None)
     types = options("sample_type", sample.get("sample_type_id") if editing else None)
     adapters = options("adapter", sample.get("adapter_id") if editing else None)
-    databases = rows("SELECT id,species,assembly FROM search_database ORDER BY species,assembly DESC")
+    databases = rows("""SELECT id,species,assembly,retired FROM search_database
+                        WHERE retired=0 OR %s ORDER BY retired,species,assembly DESC""", (session["is_admin"],))
+    database_ids = {row[0] for row in databases}
+    current = sample.get("search_database_id")
+    keep_mapping = editing and current and current not in database_ids
     users = {}
     if session["is_admin"]:
         people = rows("SELECT id,first_name,last_name,email FROM person ORDER BY first_name,last_name,email")
@@ -130,11 +134,16 @@ def edit_sample():
         requested = sample.get("lanes_required") or 1
         if not editing and sample.get("run_qc_lane"):
             requested = max(1, requested - 1)
-        by_species = {}
-        for db_id, species, assembly in databases:
-            by_species.setdefault(species or "Unknown species", []).append((db_id, assembly))
+        groups = {}
+        for db_id, species, assembly, retired in databases:
+            species = species or "Unknown species"
+            group = species
+            if session["is_admin"]:
+                group = "Retired search databases" if retired else "Active search databases"
+            label = f"{species} · {assembly}" if assembly else species
+            groups.setdefault(group, []).append((db_id, label))
         return render_template("sample.html", requested=requested, sample=sample, runs=runs, types=types, adapters=adapters,
-                               databases=by_species, users=users, codes=codes, editing=editing, assigned=assigned)
+                               databases=groups, keep_mapping=keep_mapping, users=users, codes=codes, editing=editing, assigned=assigned)
     name = required("name")
     if len(name) > 50:
         raise BadRequest("Sample names can contain at most 50 characters.")
@@ -153,7 +162,10 @@ def edit_sample():
     run = sample["run_type_id"] if assigned else choice("type", runs)
     sample_type = choice("sample_type", types, True)
     adapter = choice("adapter", adapters, True)
-    mapping = choice("database", {row[0] for row in databases}, True)
+    if keep_mapping and request.form.get("database") in (None, "keep"):
+        mapping = current
+    else:
+        mapping = choice("database", database_ids, True)
     barcodes = barcode_sheet(request.files.get("barcode_file"))
     if editing:
         sample_id = key

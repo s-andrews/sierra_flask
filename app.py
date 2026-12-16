@@ -9,8 +9,15 @@ from menu import menu
 from sierra import check_password, database, disconnect, generate_hash, settings
 
 app = Flask(__name__)
+secret_key = os.environ.get("SIERRA_SECRET_KEY")
+if not secret_key:
+    app.logger.warning(
+        "SIERRA_SECRET_KEY is unset. The temporary session key will differ "
+        "between independently started workers and after restarts."
+    )
+    secret_key = secrets.token_hex(32)
 app.config.update(
-    SECRET_KEY=os.environ.get("SIERRA_SECRET_KEY") or secrets.token_hex(32),
+    SECRET_KEY=secret_key,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_NAME="sierra_flask",
 )
@@ -39,7 +46,10 @@ app.register_blueprint(menu)
 
 @app.before_request
 def check_address():
+    if not session and request.cookies.get(app.config["SESSION_COOKIE_NAME"]):
+        app.logger.warning("Worker %s received an expired or invalid session cookie", os.getpid())
     if session.get("person_id") and session.get("address") != request.remote_addr:
+        app.logger.warning("Session cleared because the client IP address changed")
         session.clear()
 
 
