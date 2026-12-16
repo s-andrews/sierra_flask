@@ -1,0 +1,21 @@
+[Unit]
+Description=Sierra LIMS (Gunicorn)
+After=network.target mysql.service mariadb.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/sierra_flask
+EnvironmentFile=/etc/sierra.env
+ExecStart=/home/ubuntu/sierra_flask/venv/bin/python -m gunicorn --bind 127.0.0.1:6060 --worker-class gthread --workers 3 --threads 4 --graceful-timeout 120 app:app
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=135
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

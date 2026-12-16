@@ -6,6 +6,14 @@ from werkzeug.exceptions import BadRequest
 from . import admin_only, database, menu, rows, settings
 
 
+def decode_lane_column(row, index):
+    # Some servers report concatenated numbers as binary strings.
+    value = row[index]
+    if isinstance(value, bytes):
+        return (*row[:index], value.decode("ascii"), *row[index + 1:])
+    return row
+
+
 def owners():
     if session["is_admin"]:
         people = rows("SELECT id,first_name,last_name FROM person ORDER BY last_name,first_name DESC")
@@ -111,7 +119,10 @@ def search():
         sql += " WHERE " + " AND ".join(filters)
     if kind == "people":
         sql += " ORDER BY last_name,first_name"
-    return render_template("search.html", headers=headers, results=rows(sql, params), link=link, **choices)
+    results = rows(sql, params)
+    if kind == "samples":
+        results = [decode_lane_column(row, 6) for row in results]
+    return render_template("search.html", headers=headers, results=results, link=link, **choices)
 
 
 @menu.get("/show_queue")
@@ -138,6 +149,7 @@ def queue():
                  AND sample.run_type_id=run_type.id ORDER BY sample.submitted_date""")
     groups = {}
     for row in data:
+        row = decode_lane_column(row, 4)
         groups.setdefault(row[2].partition(" ")[0], []).append(row)
     return render_template("queue.html", headers=headers, groups=groups)
 

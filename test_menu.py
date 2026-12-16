@@ -457,6 +457,19 @@ class MenuTests(unittest.TestCase):
             with self.client.get(base + excluded[1]) as response:
                 self.assertEqual(response.status_code, 200)
 
+    def test_search_binary_lane_ids(self):
+        row = (1, "Sample", "Type", 2, None, "Owner", b"12,34")
+        with patch("menu.search.rows", side_effect=[[], [], [], [row]]):
+            page = self.client.get("/search?kind=samples")
+        self.assertIn(b">Lane 12</a>", page.data)
+        self.assertIn(b">Lane 34</a>", page.data)
+
+    def test_queue_binary_lane_count(self):
+        row = (1, "Sample", "Run type", "Owner", b"0/1", None, None, None)
+        with patch("menu.search.rows", return_value=[row]):
+            page = self.client.get("/show_queue")
+        self.assertIn(b"<td>0/1</td>", page.data)
+
     def test_queue_actions(self):
         with app.app_context():
             key = write("INSERT INTO sample (person_id,run_type_id,users_sample_name,lanes_required) VALUES (2,1,'Queue test',1)")

@@ -27,6 +27,87 @@ The host `localhost` uses `/run/mysqld/mysqld.sock`. Use `127.0.0.1` for TCP.
 Set `SIERRA_SECRET_KEY` to a private random value for persistent sessions.
 Otherwise each process generates its own key and restarting signs users out.
 
+## Production with Gunicorn and systemd
+
+The supplied [systemd unit](deploy/sierra.service) runs Sierra as `ubuntu:ubuntu`
+from `/home/ubuntu/sierra_flask` on `127.0.0.1:6060`. Apache terminates HTTPS and
+proxies `/sierra2/` to that listener. If your production checkout or service
+account differs, update User, Group, WorkingDirectory and ExecStart in the
+unit before installing. The service account needs access to the MySQL socket,
+read access to the configuration and run data, and write access to `FILES_DIR`.
+
+### 1. Install the production dependencies
+
+Run as the application owner using the existing virtual environment.
+
+```sh
+cd /home/ubuntu/sierra_flask
+venv/bin/python -m pip install -r requirements-production.txt
+venv/bin/python -m gunicorn --version
+```
+
+For the Babraham deployment set these lines in `conf/sierra.conf`. Sierra uses
+whitespace between each key and value.
+
+```text
+BEHIND_PROXY 1
+FLASK_BASE_URL https://www.bioinformatics.babraham.ac.uk/sierra2/
+```
+
+Keep Apache's existing `/sierra2/` mapping to `http://127.0.0.1:6060/` and
+`X-Forwarded-Prefix` set to `/sierra2`. The following Apache section uses
+a different example domain, prefix and port.
+
+### 2. Set a persistent signing key
+
+If you already use a persistent `SIERRA_SECRET_KEY`, put that same value in
+`/etc/sierra.env` as `SIERRA_SECRET_KEY=value`, owned by root with mode 0600.
+Otherwise generate it once with the following command. The command refuses
+to overwrite an existing file.
+
+```sh
+sudo sh -c 'set -eC; umask 077; key=$(openssl rand -hex 32); echo "SIERRA_SECRET_KEY=$key" > /etc/sierra.env'
+```
+
+Keep this file private and outside the repository. All workers must share the
+key. Replacing it invalidates sessions and signed bulk download URLs.
+
+### 3. Install and enable the service
+
+Stop the development server with Ctrl+C in its terminal to free port 6060.
+Run the following from the project directory.
+
+```sh
+sudo install -m 0644 deploy/sierra.service /etc/systemd/system/sierra.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now sierra.service
+sudo systemctl status sierra.service --no-pager
+curl -fsSI https://www.bioinformatics.babraham.ac.uk/sierra2/
+```
+
+The unit starts at boot and restarts on failure. It runs the Flask object
+`app` in `app.py` as `app:app` with three threaded workers and four threads per
+worker. These are initial values to tune for concurrent downloads, database
+connections and available memory. See [Gunicorn settings](https://gunicorn.org/reference/settings/).
+
+### 4. Operations
+
+```sh
+sudo journalctl -u sierra.service -n 100 --no-pager
+sudo journalctl -u sierra.service -f
+sudo systemctl reload sierra.service
+sudo systemctl restart sierra.service
+sudo systemctl stop sierra.service
+sudo systemctl start sierra.service
+```
+
+Use reload for application code or `conf/sierra.conf` changes. Old workers get
+up to 120 seconds to finish active requests. Longer transfers may need to resume.
+Restart after changing the environment file or installed dependencies.
+After editing the unit, reinstall it, run `sudo systemctl daemon-reload` and
+restart the service. If startup fails, check the journal and confirm port 6060
+is free with `sudo ss -ltnp 'sport = :6060'`.
+
 ## Apache reverse proxy under a subdirectory
 
 For `https://example.com/sierra/`, run the WSGI server on a private listener
