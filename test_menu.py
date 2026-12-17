@@ -786,7 +786,11 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b"0/2", page)
         self.assertNotIn(b'name="type"', self.client.get(edit).data)
         with app.app_context():
-            write("INSERT INTO run (flowcell_id,date) VALUES (%s,NOW())", cell)
+            write("INSERT INTO run (flowcell_id,date) VALUES (%s,'2026-11-24 15:45:00')", cell)
+        lanes = self.client.get(view).data.split(b"<h2>Sequencing Lanes Run</h2>")[1].split(b"</table>")[0]
+        self.assertIn(b"<th>Date Run</th>", lanes)
+        self.assertIn(b"24 Nov 2026", lanes)
+        self.assertNotIn(b"15:45:00", lanes)
         self.assertIn(b"1/2", self.client.get(view).data)
         with tempfile.TemporaryDirectory() as root, patch.dict(settings, FILES_DIR=root):
             self.assertEqual(self.client.post("/add_note", data=dict(csrf="test", sample_id=key, note="bad",

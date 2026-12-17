@@ -186,7 +186,8 @@ def view_sample():
             note["display_name"] = original_name(note["filename"])
             note["available"] = attachment_path(key, note["filename"]) is not None
     sheet = sheets.load(key)
-    lanes = rows("""SELECT lane.id,lane.flowcell_id,lane.lane_number FROM lane
+    lanes = rows("""SELECT lane.id,lane.flowcell_id,lane.lane_number,
+                  DATE_FORMAT(run.date,'%%e %%b %%Y') FROM lane
                   JOIN run ON run.flowcell_id=lane.flowcell_id WHERE lane.sample_id=%s
                   ORDER BY run.date,lane.lane_number""", (key,))
     can_edit = session.get("person_id") and (session.get("is_admin") or sample["person_id"] == session["person_id"])

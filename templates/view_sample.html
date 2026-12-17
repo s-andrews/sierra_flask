@@ -18,7 +18,8 @@
 {% if can_edit %}
 <p><a class="id-button" href="{{ url_for('menu.edit_sample', sample_id=sample.id) }}">Edit sample</a></p>
 {% endif %}
-<h2>Lanes</h2>{{ f.table(['ID','Flowcell ID','Lane number'],lanes,lane_column=0,lane_buttons=true) }}
+<h2>Sequencing Lanes Run</h2>
+{{ f.table(['ID','Flowcell ID','Lane number','Date Run'],lanes,lane_column=0,lane_buttons=true) }}
 <h2 id="barcodes">Barcodes and Metadata</h2>
 <div class="sheet-tools">
 <a class="id-button" href="{{ url_for('menu.download_sheet', key=sample.id, authkey=request.args.get('authkey')) }}">Download sample sheet</a>
