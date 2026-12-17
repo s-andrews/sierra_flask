@@ -147,6 +147,18 @@ Use the same `SIERRA_SECRET_KEY` for all workers.
 Check the Apache configuration with `apachectl configtest`, reload Apache,
 then verify login, links and downloads from the public URL.
 
+## Legacy Perl bookmarks
+
+When Flask replaces Perl at the same public URL, existing sample and lane
+links work through the same Apache proxy. For example,
+`/sierra/sierra.pl?action=view_sample&sample_id=6522` redirects with HTTP 302
+to `/sierra/view_sample?sample_id=6522`. The `view_lane` action accepts
+`lane_id` and preserves the optional `barcode` and `filetype` filters.
+
+Both views honour existing `authkey` sharing links using the same Sierra
+database. Private bookmarks return to the requested view after login.
+Other Perl actions, including direct file downloads, are unsupported.
+
 ## Configuration
 
 The main account needs the existing Sierra table privileges. In particular,

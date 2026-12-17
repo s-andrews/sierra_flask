@@ -51,13 +51,37 @@ def navigation():
     return dict(public_queue=public, csrf=token)
 
 
+BOOKMARK_FIELDS = {
+    "menu.view_sample": ("sample_id",),
+    "menu.view_lane": ("lane_id", "barcode", "filetype"),
+}
+
+
+def bookmark_args(endpoint):
+    return {field: request.args[field] for field in BOOKMARK_FIELDS[endpoint] if field in request.args}
+
+
+@menu.get("/sierra.pl")
+def legacy_bookmark():
+    endpoint = "menu." + request.args.get("action", "")
+    if endpoint not in BOOKMARK_FIELDS:
+        abort(404)
+    args = bookmark_args(endpoint)
+    key = args.get(BOOKMARK_FIELDS[endpoint][0], "")
+    if not (key.isascii() and key.isdecimal() and len(key) <= 10 and int(key) > 0):
+        abort(400)
+    if request.args.get("authkey"):
+        args["authkey"] = request.args["authkey"]
+    return redirect(url_for(endpoint, **args))
+
+
 @menu.before_request
 def authorize():
     if request.method == "POST":
         token = request.form.get("csrf", "")
         if not token or not hmac.compare_digest(token.encode(), session.get("csrf", "").encode()):
             abort(403)
-    if request.endpoint in ("menu.password_reset", "menu.activate", "menu.bulk_file"):
+    if request.endpoint in ("menu.legacy_bookmark", "menu.password_reset", "menu.activate", "menu.bulk_file"):
         return
     if (request.endpoint in ("menu.view_lane", "menu.download", "menu.download_sheet", "menu.view_sample", "menu.note_file")
             and request.args.get("authkey") and not session.get("person_id")):
@@ -66,6 +90,9 @@ def authorize():
     if not session.get("person_id"):
         if request.endpoint == "menu.new_account":
             return
+        if request.endpoint in BOOKMARK_FIELDS:
+            # Only save known view arguments. Shared links bypass login above.
+            session["bookmark"] = (request.endpoint, bookmark_args(request.endpoint))
         return redirect(url_for("home"))
     person = one("SELECT is_admin FROM person WHERE id=%s", session["person_id"])
     if not person:

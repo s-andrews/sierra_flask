@@ -61,9 +61,13 @@ def login():
         person = cursor.fetchone()
     if not person or not check_password(request.form.get("password", ""), person[3]):
         return render_template("login.html", error="Incorrect email or password."), 401
+    bookmark = session.get("bookmark")
     session.clear()
     session.update(person_id=person[0], first_name=person[1], last_name=person[2],
                    is_admin=bool(person[4]), email=email, address=request.remote_addr)
+    if bookmark:
+        endpoint, args = bookmark
+        return redirect(url_for(endpoint, **args))
     return redirect(url_for("home"))
 
 

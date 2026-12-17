@@ -106,6 +106,8 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b'action="/process_login"', client.get("/", headers=headers).data)
         with patch.dict(app.config), patch.object(app, "wsgi_app", app.wsgi_app):
             configure_proxy(app, "https://example.com/sierra/")
+            legacy = client.get("/sierra.pl?action=view_sample&sample_id=6522", headers=headers)
+            self.assertEqual(legacy.location, "/sierra/view_sample?sample_id=6522")
             page = client.get("/", headers=headers)
             self.assertIn(b'action="/sierra/process_login"', page.data)
             self.assertIn(b'href="/sierra/static/style.css"', page.data)
@@ -120,6 +122,26 @@ class MenuTests(unittest.TestCase):
             self.assertIn(b'action="/sierra/logout"', home.data)
             self.assertNotRegex(home.data, rb'(?:href|src|action)="/(?!sierra/)')
             self.assertEqual(client.post("/logout", headers=headers).location, "/sierra/")
+
+    def test_legacy_bookmarks(self):
+        guest = app.test_client()
+        base = "/sierra.pl?action="
+        self.assertEqual(guest.get(base + "edit_sample&sample_id=2").status_code, 404)
+        for key in ("", "0", "-1", "abc", "1.5"):
+            self.assertEqual(guest.get(base + "view_lane&lane_id=" + key).status_code, 400)
+        sample = base + "view_sample&sample_id=6522&next=https://example.org"
+        self.assertEqual(self.client.get(sample).location, "/view_sample?sample_id=6522")
+        lane = base + "view_lane&lane_id=12&barcode=2&filetype=FastQC"
+        response = guest.get(lane)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/view_lane?lane_id=12&barcode=2&filetype=FastQC")
+        self.assertEqual(guest.get(response.location).location, "/")
+        with patch("app.check_password", side_effect=[False, True]):
+            data = {"email": "user1@example.org", "next": "https://example.org"}
+            self.assertEqual(guest.post("/process_login", data=data).status_code, 401)
+            login = guest.post("/process_login", data=data)
+        self.assertEqual(login.location.split("?")[0], "/view_lane")
+        self.assertCountEqual(login.location.split("?")[1].split("&"), ["lane_id=12", "barcode=2", "filetype=FastQC"])
 
     def test_queue_menu(self):
         for public in ("0", "1"):
@@ -421,6 +443,8 @@ class MenuTests(unittest.TestCase):
             guest = app.test_client()
             self.assertEqual(guest.get(page + "&authkey=wrong").status_code, 403)
             self.assertIn(b"authkey=ExampleKey", guest.get(page + "&authkey=ExampleKey").data)
+            legacy = f"/sierra.pl?action=view_lane&lane_id={lane}&authkey=ExampleKey"
+            self.assertIn(b"authkey=ExampleKey", guest.get(legacy, follow_redirects=True).data)
             report_url = base + "test_L001_fastqc/"
             with guest.get(report_url + "fastqc_report.html?authkey=ExampleKey") as response:
                 self.assertIn(b"Images/plot.png?authkey=ExampleKey", response.data)
@@ -1161,6 +1185,11 @@ class MenuTests(unittest.TestCase):
         self.assertIn(token.encode(), response.data)
         self.assertTrue(response.cache_control.no_store)
         guest = app.test_client()
+        legacy = f"/sierra.pl?action=view_sample&sample_id={key}&authkey={token}"
+        redir = guest.get(legacy)
+        self.assertEqual(redir.location, shared)
+        self.assertTrue(redir.cache_control.no_store)
+        self.assertEqual(redir.headers["Referrer-Policy"], "no-referrer")
         page = guest.get(shared)
         self.assertEqual(page.status_code, 200)
         self.assertNotIn(b"Sharing links", page.data)
@@ -1176,6 +1205,7 @@ class MenuTests(unittest.TestCase):
         self.submit("/add_authkey", sample_id=key)
         self.assertIn(b"Created on", self.client.get(url).data)
         self.submit("/remove_authkey", **data)
+        self.assertEqual(guest.get(legacy, follow_redirects=True).status_code, 403)
         self.assertEqual(guest.get(shared).status_code, 403)
         self.assertNotIn(token.encode(), self.client.get(url).data)
 
