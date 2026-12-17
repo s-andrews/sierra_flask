@@ -146,3 +146,6 @@ details > .sample-form { margin-top:.75rem }
 .sheet-table tr > :first-child { position:sticky; left:0; z-index:1 }
 .sheet-table td:first-child { background:white }
 .sheet-table th:first-child { z-index:3 }
+.grant-access { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.75rem; margin-top:1rem }
+.grant-access label { min-width:0; width:20rem; max-width:100% }
+.grant-access input[type=email] { box-sizing:border-box; width:100%; margin-bottom:0 }
