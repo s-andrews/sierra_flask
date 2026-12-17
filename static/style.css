@@ -72,9 +72,15 @@ summary { cursor:pointer; font-weight:bold }
 
 .note-text { white-space:pre-wrap; overflow-wrap:anywhere }
 
+.search-results .id-button { box-sizing:border-box; padding-inline:.55rem; text-align:center }
+.search-results td:last-child .id-button { margin-block:.1rem }
 .search-form { max-width:36rem; margin-top:1rem }
 .search-form label { display:block; min-width:0 }
 .search-form :is(input,select,button) { box-sizing:border-box; width:100%; min-width:0 }
+.sample-name-filter { display:flex; align-items:baseline; gap:.75rem; flex-wrap:wrap }
+.sample-name-filter label:first-child { flex:1 1 12rem }
+.search-form .sample-name-filter label:last-child { align-self:flex-end; display:flex; align-items:center; margin-bottom:1rem; min-height:2.5rem }
+.search-form .sample-name-filter input[type=checkbox] { width:auto; margin:0 .45rem 0 0 }
 .search-dates { display:flex; align-items:flex-end; gap:.75rem }
 .search-dates label { flex:1 }
 .search-dates :is(input,select) { height:2.6rem; padding-inline:.4rem }

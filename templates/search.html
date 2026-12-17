@@ -26,7 +26,11 @@
 <h1>Search</h1>
 <details name="search-sections"{% if request.args.kind == 'samples' %} open{% endif %}><summary>Samples</summary>
 <form class="search-form">
-{{ f.field('name','Sample name') }}{{ f.field('sample_id','Sample ID',type='number') }}{{ f.field('lane_id','Lane ID',type='number') }}
+<div class="sample-name-filter">
+{{ f.field('name','Sample name',request.args.get('name','') if request.args.kind == 'samples' else '') }}
+<label><input type="checkbox" name="include_subsamples" value="1"{% if request.args.include_subsamples == '1' %} checked{% endif %}>Include subsamples</label>
+</div>
+{{ f.field('sample_id','Sample ID',type='number') }}{{ f.field('lane_id','Lane ID',type='number') }}
 {{ type_filter('sample_type','Sample type',types) }}
 {{ f.select('status','Status',[('Active','Active'),('Complete','Complete')],request.args.get('status',''),empty='Any') }}
 {{ f.select('user','Owner',users,request.args.get('user', session.person_id if not session.is_admin else ''), 'All accessible users') }}
@@ -44,9 +48,10 @@
 <button name="kind" value="people">Search people</button></form></details>
 {% endif %}
 {% if headers %}
+<section class="search-results">
 <h2>Results ({{ results|length }})</h2>
 {% if request.args.kind == 'samples' %}
-{{ f.table(headers, results, lane_column=6, lane_buttons=true, id_buttons={0: ('Sample', link)}) }}
+{{ f.table(headers, results, lane_column=headers|length - 1, lane_buttons=true, id_buttons={0: ('Sample', link)}) }}
 {% elif request.args.kind == 'runs' %}
 {{ f.table(headers, results, id_buttons={3: ('Flowcell', link)}) }}
 {% else %}
@@ -65,8 +70,20 @@
 {% else %}<tr><td colspan="6">No records found</td></tr>{% endfor %}
 </tbody></table>
 {% endif %}
+</section>
 {% endif %}
 <script>
+// Measure all natural widths before resizing any buttons to avoid repeated layouts.
+const resultButtons = document.querySelectorAll('.search-results td > .id-button');
+const columnWidths = new Map();
+for (const button of resultButtons) {
+    const column = button.parentElement.cellIndex;
+    columnWidths.set(column, Math.max(columnWidths.get(column) || 0, button.getBoundingClientRect().width));
+}
+for (const button of resultButtons) {
+    button.style.width = columnWidths.get(button.parentElement.cellIndex) + 'px';
+}
+
 const dateFilter = document.querySelector('select[name="date_type"]');
 function updateSampleDates() {
     for (const field of dateFilter.form.querySelectorAll('input[type="date"]')) {

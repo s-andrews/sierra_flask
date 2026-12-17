@@ -1051,6 +1051,7 @@ class MenuTests(unittest.TestCase):
         page = self.client.get("/search").data
         self.assertEqual(page.count(b'<details name="search-sections">'), 3)
         self.assertNotIn(b'Use *', page)
+        self.assertIn(b"Alexandra Anderson (special@example.org)", page)
         groups = dict(re.findall(rb'<optgroup label="([^"]+)">(.*?)</optgroup>', page, re.S))
         self.assertIn(b'>LiveType</option>', groups[b"Active sample types"])
         self.assertIn(b'>HistoricType</option>', groups[b"Retired sample types"])
@@ -1061,7 +1062,35 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(result.count(b'<details name="search-sections" open>'), 1)
         for field, value in (("first_name", "exan"), ("last_name", "ders"), ("email", "cial@exa")):
             result = self.client.get("/search", query_string={"kind": "people", field: value}).data
-            self.assertIn(b"special@example.org", result)
+            self.assertIn(b"special@example.org", result.split(b"<tbody>")[1])
+
+    def test_subsample_search(self):
+        key = self.create_sheet_sample(b"Name,Barcode1,Barcode2\nFind*One,AA,\nFind*Two,TT,\nOther,GG,\n")
+        with app.app_context():
+            other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Private parent')")
+            write("INSERT INTO barcode (sample_id,name,5_prime_barcode) VALUES (%s,'Find*Private','CC')", other)
+            cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (1,1)")
+            run = write("INSERT INTO run (flowcell_id,date) VALUES (%s,NOW())", cell)
+            write("UPDATE flowcell SET run_id=%s WHERE id=%s", run, cell)
+            lane = write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, key)
+        def search(**args):
+            return self.client.get("/search", query_string=dict(kind="samples", **args)).get_data(as_text=True)
+        normal = search(name="ind*")
+        self.assertNotIn("<th>Subsample</th>", normal)
+        self.assertIn("Test User (user0@example.org)", normal)
+        self.assertIn("Results (0)", normal)
+        page = search(name="ind*", include_subsamples=1)
+        self.assertIn("<th>Subsample</th>", page)
+        self.assertIn('name="include_subsamples" value="1" checked', page)
+        self.assertIn("Find*One", page)
+        self.assertIn("Find*Two", page)
+        self.assertNotIn("Find*Private", page)
+        self.assertEqual(page.count(f'href="/view_sample?sample_id={key}"'), 2)
+        self.assertEqual(page.count(f'href="/view_lane?lane_id={lane}"'), 2)
+        parent = search(name="Sheet test", include_subsamples=1, sample_id=key)
+        self.assertEqual(parent.count(f'href="/view_sample?sample_id={key}"'), 1)
+        self.assertNotIn("Find*One", parent)
+        self.assertIn("Results (0)", search(name="ind*", include_subsamples=1, sample_id=other))
 
     def test_search_dates_and_run_types(self):
         with app.app_context():
@@ -1071,8 +1100,8 @@ class MenuTests(unittest.TestCase):
             run = write("""INSERT INTO run (flowcell_id,instrument_id,date,run_folder_name)
                         VALUES (%s,%s,'2026-12-14 23:59:59','DateTestFolder')""", cell, machine)
             write("UPDATE flowcell SET run_id=%s WHERE id=%s", run, cell)
-            sample = write("""INSERT INTO sample (person_id,users_sample_name,submitted_date)
-                           VALUES (2,'DateTestSample','2026-12-14 23:59:59')""")
+            sample = write("""INSERT INTO sample (person_id,users_sample_name,submitted_date,received_date)
+                           VALUES (2,'DateTestSample','2026-12-14 23:59:59','2026-12-14 23:59:59')""")
         page = self.client.get("/search").data
         self.assertEqual(page.count(b'<input type="date"'), 4)
         self.assertIn(b"DateTestFolder", self.client.get("/search?kind=runs&name=TestFol").data)
@@ -1082,6 +1111,9 @@ class MenuTests(unittest.TestCase):
         for query, label in [(f"kind=runs&run_type={kind}", b"DateTestFolder"),
                              (f"kind=samples&sample_id={sample}&date_type=submitted", b"DateTestSample")]:
             url = "/search?" + query
+            results = self.client.get(url).data.split(b'<section class="search-results">')[1]
+            self.assertIn(b"14 Dec 2026", results)
+            self.assertNotIn(b"23:59:59", results)
             for dates in ("&from=&to=", "&from=2026-12-14", "&to=2026-12-14", "&from=2026-12-14&to=2026-12-14"):
                 self.assertIn(label, self.client.get(url + dates).data)
             for dates in ("&from=2026-12-15", "&to=2026-12-13"):
