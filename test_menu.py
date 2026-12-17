@@ -649,7 +649,7 @@ class MenuTests(unittest.TestCase):
         self.sign_in(2)
         homepage = self.client.get("/").data
         self.assertNotIn(b"Pending Flowcells", homepage)
-        active = homepage.split(b"My active samples")[1].split(b"</table>")[0]
+        active = homepage.split(b"My Active Samples")[1].split(b"</table>")[0]
         self.assertIn(b"<td>Beta</td>", active)
         self.assertNotIn(b"<td>Alpha</td>", active)
         self.assertIn(b"<td>0 / 1</td>", active.split(b"<td>Beta</td>")[1].split(b"</tr>")[0])
@@ -664,9 +664,9 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.submit("/create_run", **data), "/")
         homepage = self.client.get("/").data
         self.assertNotIn(layout.encode(), homepage)
-        active = homepage.split(b"My active samples")[1].split(b"</table>")[0]
+        active = homepage.split(b"My Active Samples")[1].split(b"</table>")[0]
         self.assertNotIn(b"<td>Alpha</td>", active)
-        self.assertIn(b"<td>Alpha</td>", homepage.split(b"Recent results")[1])
+        self.assertIn(b"<td>Alpha</td>", homepage.split(b"Recent Results")[1])
         with app.app_context():
             self.assertEqual(one("""SELECT run.instrument_id,run.run_folder_name FROM run JOIN flowcell
                                 ON flowcell.run_id=run.id WHERE flowcell.id=%s AND run.flowcell_id=%s""",
