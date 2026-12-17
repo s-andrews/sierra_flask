@@ -165,10 +165,6 @@ def edit_sample():
 @menu.get("/view_sample")
 def view_sample():
     key = request.args.get("sample_id", type=int)
-    return sample_page(key)
-
-
-def sample_page(key, barcode_error=None):
     sample = sample_record(key)
     details = rows("""SELECT concat_ws(' ',p.first_name,p.last_name) AS owner,t.name AS sample_type,
                     r.name AS run_type,a.name AS adapter,db.species,db.assembly,
@@ -199,7 +195,7 @@ def sample_page(key, barcode_error=None):
         links = rows("""SELECT id,authkey,message FROM sample_auth_key
                       WHERE sample_id=%s ORDER BY id DESC""", (key,), named=True)
     return render_template("view_sample.html", sample=sample, details=details, notes=notes, sheet=sheet, links=links,
-                           lanes=lanes, status=status, can_edit=can_edit, barcode_error=barcode_error,
+                           lanes=lanes, status=status, can_edit=can_edit,
                            barcodes_locked=can_edit and sheets.barcodes_locked(key))
 
 
@@ -297,36 +293,7 @@ def replace_sheet(key):
     with sheets.updating(key) as old:
         sheets.confirm(key, old)
     flash("Sample sheet updated.")
-    return redirect(url_for("menu.view_sample", sample_id=key, show_barcodes=1, _anchor="barcodes"))
-
-
-@menu.post("/add_barcode")
-def add_barcode():
-    key = request.form.get("sample_id", type=int)
-    sample_record(key, edit=True)
-    try:
-        with sheets.updating(key) as old:
-            if old.entries and not old.barcoded:
-                raise BadRequest("Upload a replacement sheet to convert whole-sample metadata into barcoded rows.")
-            aliases = sheets.barcode_aliases()
-            first, second = [sheets.sequence(re.sub(r"\s+", "", request.form.get(field, "")), aliases, 1)
-                             for field in ("first", "second")]
-            if not first:
-                raise BadRequest("Enter a First barcode.")
-            name = request.form.get("name", "").strip()
-            if not name:
-                names = {e.name.casefold() for e in old.entries}
-                number = 1
-                while f"barcode-{number}" in names:
-                    number += 1
-                name = f"Barcode-{number}"
-            entry = sheets.Entry(name, first, second, [""] * len(old.columns))
-            new = sheets.Sheet(old.columns, [*old.entries, entry])
-            sheets.validate_entries(new.entries)
-            sheets.save(key, old, new)
-    except BadRequest as error:
-        return sample_page(key, error.description), 400
-    return redirect(url_for("menu.view_sample", sample_id=key, show_barcodes=1, _anchor="barcodes"))
+    return redirect(url_for("menu.view_sample", sample_id=key, _anchor="barcodes"))
 
 
 @menu.post("/remove_barcode")
@@ -341,7 +308,7 @@ def remove_barcode():
         if len(remaining) == len(old.entries):
             abort(404)
         sheets.save(key, old, sheets.Sheet(old.columns, remaining))
-    return redirect(url_for("menu.view_sample", sample_id=key, show_barcodes=1, _anchor="barcodes"))
+    return redirect(url_for("menu.view_sample", sample_id=key, _anchor="barcodes"))
 
 
 @menu.post("/add_authkey")

@@ -183,12 +183,12 @@ be unique with consistent lengths. Aliases are expanded on import. The upload
 limit is 2 MiB and 10,000 data rows. Earlier TSV sheets are accepted.
 Legacy two- or three-column headerless barcode files remain supported and contain no metadata.
 
-Open **Barcodes and Metadata** on a sample to download its current sheet.
+Download the current sheet under **Barcodes and Metadata** on the sample page.
 The CSV uses a UTF-8 byte order mark for Excel and follows the displayed row
 and column order. Sierra prefixes formula-like
 cells and leading apostrophes with an apostrophe on export and reverses that
-escaping on import. Use **Upload replacement sheet** to review the changes and
-confirm within 30 minutes. Omitted columns and rows will be removed. Previews
+escaping on import. To add barcodes or change metadata, expand **Upload replacement sheet**,
+choose a file and click **Upload**. Review the changes and confirm within 30 minutes. Omitted columns and rows will be removed. Previews
 are rejected if the stored sheet changes before confirmation. The revision
 tracks changes since preview, without storing past versions.
 

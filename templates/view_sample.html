@@ -19,12 +19,10 @@
 <p><a class="id-button" href="{{ url_for('menu.edit_sample', sample_id=sample.id) }}">Edit sample</a></p>
 {% endif %}
 <h2>Lanes</h2>{{ f.table(['ID','Flowcell ID','Lane number'],lanes,lane_column=0,lane_buttons=true) }}
-<details class="file-group" id="barcodes"{% if barcode_error or request.args.get('show_barcodes') %} open{% endif %}>
 {% set count = sheet.entries|length %}
 {% set fields = sheet.columns|length %}
 {% set unit = 'whole sample' if count and not sheet.barcoded else 'sub-sample' if count == 1 else 'sub-samples' %}
-<summary><h3>Barcodes and Metadata ({{ count }} {{ unit }}, {{ fields }} metadata field{{ '' if fields == 1 else 's' }})</h3></summary>
-<div class="sheet-content">
+<h2 id="barcodes">Barcodes and Metadata ({{ count }} {{ unit }}, {{ fields }} metadata field{{ '' if fields == 1 else 's' }})</h2>
 <div class="sheet-tools">
 <a class="id-button" href="{{ url_for('menu.download_sheet', key=sample.id, authkey=request.args.get('authkey')) }}">Download sample sheet</a>
 {% if sheet.updated %}<small>Last updated{% if sheet.author %} by {{ sheet.author }}{% endif %} on {{ sheet.updated }} · Revision {{ sheet.revision }}</small>{% endif %}
@@ -32,31 +30,16 @@
 {% if sheet.entries %}{{ ui.table(sheet, sample.id, can_edit and not barcodes_locked) }}
 {% else %}<p>No barcodes or metadata recorded.</p>{% endif %}
 {% if can_edit %}
-{% if barcode_error %}<p role="alert">{{ barcode_error }}</p>{% endif %}
 {% if barcodes_locked %}<p>This sample has been run on a shared lane. You can update metadata and names while keeping the same barcode combinations.</p>{% endif %}
 <details>
 <summary>Upload replacement sheet</summary>
-<form method="post" enctype="multipart/form-data" class="sample-form" action="{{ url_for('menu.replace_sheet', key=sample.id) }}">
+<form method="post" enctype="multipart/form-data" class="sheet-replacement" action="{{ url_for('menu.replace_sheet', key=sample.id) }}">
 {{ f.token() }}
-{{ ui.upload(required=true) }}
-<button>Review changes</button>
+{{ ui.file_input(required=true) }}
+<button>Upload</button>
 </form>
 </details>
-{% if not barcodes_locked and (sheet.barcoded or not sheet.entries) %}
-<form class="barcode-entry" method="post" action="{{ url_for('menu.add_barcode', _anchor='barcodes') }}">
-{{ f.token() }}
-<input type="hidden" name="sample_id" value="{{ sample.id }}">
-<div class="fields">
-<label>Name<input name="name" maxlength="200" placeholder="Automatic if blank" value="{{ request.form.get('name','') }}"></label>
-{{ f.field('first','First',request.form.get('first',''),required=true) }}
-{{ f.field('second','Second',request.form.get('second','')) }}
-<button>Add barcode</button>
-</div>
-</form>
 {% endif %}
-{% endif %}
-</div>
-</details>
 <h2 id="notes">Notes</h2>
 <table>
 <thead><tr><th>Date</th><th>Author</th><th>Note</th><th>Attachment</th></tr></thead>

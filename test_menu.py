@@ -288,11 +288,13 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b"15 Dec 2026", page)
         self.assertNotIn(b"10:15:00", page)
         self.assertNotIn(b"11:30:00", page)
-        section = re.search(rb'<details [^>]*id="barcodes"[^>]*>', page)
-        self.assertIsNotNone(section)
-        self.assertIn(b'class="file-group"', section[0])
-        self.assertNotIn(b" open", section[0])
-        self.assertIn(b"<summary><h3>Barcodes and Metadata (1 ", page)
+        self.assertIn(b'<h2 id="barcodes">Barcodes and Metadata (1 ', page)
+        self.assertNotIn(b"/add_barcode", page)
+        self.assertNotIn(b"Download template", page)
+        self.assertNotIn(b"Format details", page)
+        self.assertNotIn(b'id="barcode-format"', page)
+        self.assertIn(b'<button>Upload</button>', page)
+        self.assertIn(b'name="sample_sheet"', page)
         self.assertIn(b"ACGT", page)
         self.assertIn(b"Example", self.client.get("/search?kind=samples&name=Ex*").data)
         self.submit("/change_details", action="grant", email="user1@example.org")
@@ -860,7 +862,7 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(one("SELECT id FROM barcode WHERE sample_id=%s AND name='Renamed'", key), (ids["First"],))
         saved = self.client.get(path).data
         self.assertIn(b"Second,CGTACTAG,TT,Control\r\nRenamed", saved)
-        self.submit("/add_barcode", sample_id=key, name="Third", first="N703", second="CC")
+        self.submit(path, preview=self.sheet_preview(path, saved + b"Third,N703,CC,\r\n"))
         self.assertIn(b"Third,AGGCAGAA,CC,\r\n", self.client.get(path).data)
         self.submit("/remove_barcode", sample_id=key, barcode_id=ids["Second"], confirmed="yes")
         result = self.client.get(path).data
@@ -964,13 +966,11 @@ class MenuTests(unittest.TestCase):
         self.sheet_preview(path, changed, status=400)
         delete = dict(csrf="test", sample_id=key, barcode_id=bid, confirmed="yes")
         self.assertEqual(self.client.post("/remove_barcode", data=delete).status_code, 400)
-        self.assertEqual(self.client.post("/add_barcode", data=dict(csrf="test", sample_id=key, first="TT")).status_code, 400)
         allowed = original.replace(b"AC", b"GG")
         token = self.sheet_preview(path, allowed)
         with app.app_context():
             write("INSERT INTO run (flowcell_id,run_folder_name,date) VALUES (%s,'sheet',NOW())", cell)
         self.assertEqual(self.client.post(path, data=dict(csrf="test", preview=token)).status_code, 400)
-        self.assertEqual(self.client.post("/add_barcode", data=dict(csrf="test", sample_id=key, first="GG")).status_code, 400)
         self.assertEqual(self.client.get(path).data, original)
         metadata = original.replace(b"Control", b"Treated")
         self.submit(path, preview=self.sheet_preview(path, metadata))
@@ -978,17 +978,16 @@ class MenuTests(unittest.TestCase):
 
 
         view = f"/view_sample?sample_id={key}"
-        self.assertNotIn(b"/add_barcode", self.client.get(view).data)
+        self.assertNotIn(b"/remove_barcode", self.client.get(view).data)
         self.assertEqual(self.client.post("/remove_barcode", data=delete).status_code, 400)
         self.sign_in(1)
-        self.assertIn(b"/add_barcode", self.client.get(view).data)
+        self.assertIn(b"/remove_barcode", self.client.get(view).data)
         self.sheet_preview(path, changed, status=400)
         self.sheet_preview(path, allowed.replace(b"GG", b"GGG"), status=400)
-        self.assertEqual(self.client.post("/add_barcode", data=dict(csrf="test", sample_id=key, first="TT")).status_code, 400)
         self.assertEqual(self.client.get(path).data, metadata)
         self.submit(path, preview=self.sheet_preview(path, allowed))
         self.assertEqual(self.client.get(path).data, allowed)
-        self.submit("/add_barcode", sample_id=key, first="CC")
+        self.submit(path, preview=self.sheet_preview(path, allowed + b"B,CC,,Control\r\n"))
         with app.app_context():
             delete["barcode_id"] = one("SELECT id FROM barcode WHERE sample_id=%s AND 5_prime_barcode='CC'", key)[0]
         self.submit("/remove_barcode", **delete)
@@ -1003,9 +1002,8 @@ class MenuTests(unittest.TestCase):
             other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Different lane')")
             write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,2)", cell, other)
         page = self.client.get(f"/view_sample?sample_id={key}").data
-        self.assertIn(b"/add_barcode", page)
+        self.assertNotIn(b"/add_barcode", page)
         self.assertIn(b"/remove_barcode", page)
-        self.submit("/add_barcode", sample_id=key, first="CC")
         path = f"/sample_sheet/{key}"
         sheet = b"Name,Barcode1,Barcode2,Group\nOne,GG,,New\n"
         self.submit(path, preview=self.sheet_preview(path, sheet))
@@ -1016,25 +1014,18 @@ class MenuTests(unittest.TestCase):
             bid = one("SELECT id FROM barcode WHERE sample_id=%s", key)[0]
         self.submit("/remove_barcode", sample_id=key, barcode_id=bid, confirmed="yes")
 
-    def test_single_barcodes(self):
+    def test_barcode_deletion(self):
         with app.app_context():
             key = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Barcode test')")
             other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Other sample')")
             foreign = write("INSERT INTO barcode (sample_id,name,5_prime_barcode) VALUES (%s,'Other','AA')", other)
         self.sign_in(2)
-        self.submit("/add_barcode", sample_id=key, first="a a", second="ccc")
+        self.assertEqual(self.client.post("/add_barcode", data=dict(csrf="test", sample_id=key)).status_code, 404)
+        path = f"/sample_sheet/{key}"
+        content = b"Name,Barcode1,Barcode2\nBarcode-1,AA,CCC\nBarcode-2,AA,GGG\n"
+        self.submit(path, preview=self.sheet_preview(path, content))
         with app.app_context():
-            row = one("SELECT id,name,5_prime_barcode,3_prime_barcode FROM barcode WHERE sample_id=%s", key)
-            self.assertEqual(row[1:], ("Barcode-1", "AA", "CCC"))
-        for name, first, second in (("Test", "", "CCC"), ("Test", "AA", "CCC"),
-                                    ("Barcode-1", "GG", "CCC"), ("Test", "GG", ""),
-                                    ("Test", "G", "CCC"), ("Test", "GG", "CC")):
-            data = dict(csrf="test", sample_id=key, name=name, first=first, second=second)
-            response = self.client.post("/add_barcode", data=data)
-            self.assertEqual(response.status_code, 400)
-            self.assertIn(b'id="barcodes" open', response.data)
-            self.assertIn(b'role="alert"', response.data)
-        self.submit("/add_barcode", sample_id=key, first="AA", second="GGG")
+            row = one("SELECT id FROM barcode WHERE sample_id=%s AND name='Barcode-1'", key)
         delete = dict(sample_id=key, barcode_id=row[0], csrf="test")
         self.assertEqual(self.client.post("/remove_barcode", data=delete).status_code, 400)
         delete["confirmed"] = "yes"
@@ -1047,14 +1038,11 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b"Barcodes and Metadata (2 ", page)
         self.assertNotIn(b"/add_barcode", page)
         self.assertNotIn(b"/remove_barcode", page)
-        for path in ("/add_barcode", "/remove_barcode"):
-            self.assertEqual(self.client.post(path, data=delete).status_code, 403)
+        self.assertEqual(self.client.post("/remove_barcode", data=delete).status_code, 403)
         self.sign_in(1)
         self.submit("/remove_barcode", **delete)
         with app.app_context():
             self.assertEqual(one("SELECT name FROM barcode WHERE sample_id=%s", key), ("Barcode-2",))
-        self.assertEqual(self.client.post("/add_barcode", data=dict(csrf="test", sample_id=other,
-                                                                   first="CC", second="GG")).status_code, 400)
 
     def test_search_dates_and_run_types(self):
         with app.app_context():

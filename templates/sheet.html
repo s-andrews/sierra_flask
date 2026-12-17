@@ -1,11 +1,15 @@
 {% import "forms.html" as f with context %}
-{% macro upload(required=false) %}
-<label for="sheet-file">Sample sheet{% if not required %} (optional){% endif %}</label>
+{% macro file_input(required=false) %}
+<input type="file" id="sheet-file" aria-label="Sample sheet" name="sample_sheet" accept=".csv,text/csv,.tsv,.txt,text/tab-separated-values" {% if required %}required{% endif %}>
+{% endmacro %}
+
+{% macro upload() %}
+<label for="sheet-file">Sample sheet (optional)</label>
 <div class="sheet-tools">
 <a href="{{ url_for('menu.sheet_template') }}">Download template</a>
 <a href="#barcode-format" aria-haspopup="dialog" onclick="document.getElementById('barcode-format').showModal(); return false">Format details</a>
 </div>
-<input type="file" id="sheet-file" name="sample_sheet" accept=".csv,text/csv,.tsv,.txt,text/tab-separated-values" {% if required %}required{% endif %}>
+{{ file_input() }}
 <dialog id="barcode-format" aria-labelledby="barcode-format-title">
 <h2 id="barcode-format-title">Sample sheet format</h2>
 <p>Save as CSV UTF-8 (comma delimited) (up to 2 MiB and 10,000 data rows). Import columns as text in a spreadsheet to preserve identifiers such as 001.</p>

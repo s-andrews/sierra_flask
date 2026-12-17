@@ -21,6 +21,6 @@
 {% endfor %}
 {% for chunk in chunks %}<input type="hidden" name="preview" value="{{ chunk }}">{% endfor %}
 <button>Confirm replacement</button>
-<a href="{{ url_for('menu.view_sample', sample_id=key, show_barcodes=1, _anchor='barcodes') }}">Cancel</a>
+<a href="{{ url_for('menu.view_sample', sample_id=key, _anchor='barcodes') }}">Cancel</a>
 </form>
 {% endblock %}

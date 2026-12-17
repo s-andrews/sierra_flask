@@ -72,11 +72,6 @@ summary { cursor:pointer; font-weight:bold }
 
 .note-text { white-space:pre-wrap; overflow-wrap:anywhere }
 
-.barcode-entry { padding:1rem }
-.barcode-entry .fields { align-items:flex-end; gap:.75rem }
-.barcode-entry input { box-sizing:border-box; margin-bottom:0; max-width:100% }
-.barcode-entry label { min-width:0 }
-
 .search-form { max-width:36rem; margin-top:1rem }
 .search-form label { display:block; min-width:0 }
 .search-form :is(input,select,button) { box-sizing:border-box; width:100%; min-width:0 }
@@ -135,11 +130,11 @@ summary { cursor:pointer; font-weight:bold }
 .manifest-help { padding:0 1rem }
 .manifest-help pre { padding:.75rem; background:#edf4f8 }
 
-.sheet-content { padding:0 1rem 1rem }
+.sheet-replacement { display:flex; align-items:center; gap:.75rem; margin-top:.75rem }
+.sheet-replacement input[type=file] { width:16rem; min-width:0; margin:0; padding:0; border:0 }
+.sheet-replacement input::file-selector-button { padding:.4rem .7rem; cursor:pointer }
 .sheet-tools { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:center; margin:.75rem 0 }
 .sheet-scroll { max-height:55vh; overflow:auto }
-.sheet-content details[open] .sample-form { margin-top:.75rem }
-#barcodes .sheet-content details:not([open]) summary::after { transform:rotate(-45deg) }
 .sheet-table { border-collapse:separate; border-spacing:0 }
 .sheet-table :is(th,td) { max-width:30rem; overflow-wrap:anywhere; white-space:pre-wrap; min-width:6rem }
 .sheet-table th { position:sticky; top:0; z-index:2 }

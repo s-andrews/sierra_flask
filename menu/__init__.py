@@ -77,7 +77,7 @@ def authorize():
 @menu.after_request
 def protect_shared_links(response):
     if (request.args.get("authkey") or request.args.get("bulk")
-            or request.endpoint in ("menu.view_sample", "menu.add_barcode", "menu.activate", "menu.replace_sheet", "menu.edit_sample")):
+            or request.endpoint in ("menu.view_sample", "menu.activate", "menu.replace_sheet", "menu.edit_sample")):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "private, no-store"
     return response
