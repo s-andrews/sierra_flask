@@ -39,7 +39,7 @@
 {% endfor %}
 </tbody>
 </table>
-<form method="post">{{ f.token() }}{{ f.field('email','User email',type='email',required=true) }}
+<form class="grant-access" method="post">{{ f.token() }}{{ f.field('email','User email',type='email',required=true) }}
 <button name="action" value="grant">Grant access</button></form>
 <h2>Users sharing their samples with me</h2>
 {{ f.table(['First name','Last name','Email'],incoming) }}
