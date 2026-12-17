@@ -361,7 +361,8 @@ class MenuTests(unittest.TestCase):
             reports = ("test_AAAA_L001_fastqc.html", "test_L001_multiqc_report.html",
                        "test_L001_web_summary.html", "test_L001_custom.htm")
             for report_name in reports:
-                (folder / report_name).write_text("<script>document.title = 'Ready'</script>")
+                (folder / report_name).write_bytes(b"<!doctype html><html><head><script>document.title = 'Ready'</script>"
+                                                   + b" " * 70000 + b"</head></html>")
             (folder / "test_L002_other.txt").write_text("other lane")
             (folder / "test_L001_link.txt").symlink_to(folder / "test_L002_other.txt")
             (folder / "test_L001_finished.txt").touch()
@@ -392,6 +393,13 @@ class MenuTests(unittest.TestCase):
             for report_name in reports:
                 with self.client.get(base + report_name) as response:
                     self.assertEqual(response.mimetype, "text/html")
+                    original = (folder / report_name).read_bytes()
+                    self.assertTrue(response.data.startswith(b"<!doctype html><html><head>"))
+                    self.assertLess(response.data.index(b"localStorage"), response.data.index(b"document.title"))
+                    self.assertIn(b"sessionStorage", response.data)
+                    self.assertIn(b"Object.defineProperty(document, 'cookie'", response.data)
+                    self.assertTrue(response.data.endswith(original[original.index(b"<script>"):]))
+                    self.assertNotIn(b"localStorage", original)
                     policy = response.headers["Content-Security-Policy"].split("; ")
                     self.assertIn("sandbox allow-scripts", policy)
                     self.assertIn("script-src 'unsafe-inline'", policy)

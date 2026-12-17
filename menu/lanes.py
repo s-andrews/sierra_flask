@@ -1,6 +1,7 @@
 import re
 from collections import defaultdict
 from itertools import product
+from pathlib import Path
 from urllib.parse import urlencode
 
 from flask import Response, abort, render_template, request, send_file, session
@@ -112,14 +113,40 @@ def download(lane_id, filename):
     abort(404)
 
 
+REPORT_STORAGE = b"<script>\n" + Path(__file__).with_name("report_storage.js").read_bytes() + b"</script>\n"
+
+
+def html_report(path):
+    # Preserve the doctype and inject before report scripts. Stream large reports
+    # without changing the original file or the bytes served by bulk downloads.
+    if path.name == "fastqc_report.html" and request.args.get("authkey"):
+        # Relative image URLs do not inherit the report's query string.
+        query = urlencode({"authkey": request.args["authkey"]}).encode("ascii")
+        prefix = re.sub(rb"""(src=["'](?:Images|Icons)/[\w.-]+\.png)(["'])""",
+                        lambda match: match[1] + b"?" + query + match[2], path.read_bytes())
+        stream = None
+    else:
+        stream = path.open("rb")
+        prefix = stream.read(65536)
+
+    start = re.match(rb"(?:\xef\xbb\xbf)?\s*(?:<!doctype[^>]*>\s*)?(?:<html\b[^>]*>\s*)?(?:<head\b[^>]*>)?",
+                     prefix, re.I).end()
+
+    def body():
+        yield prefix[:start] + REPORT_STORAGE + prefix[start:]
+        if stream:
+            yield from iter(lambda: stream.read(65536), b"")
+
+    response = Response(body(), mimetype="text/html")
+    if stream:
+        response.call_on_close(stream.close)
+    return response
+
+
 def deliver(path, mime):
     try:
-        if path.name == "fastqc_report.html" and request.args.get("authkey"):
-            # Relative image URLs do not inherit the report's query string.
-            query = urlencode({"authkey": request.args["authkey"]}).encode("ascii")
-            html = re.sub(rb"""(src=["'](?:Images|Icons)/[\w.-]+\.png)(["'])""",
-                          lambda match: match[1] + b"?" + query + match[2], path.read_bytes())
-            response = Response(html, mimetype="text/html")
+        if mime == "text/html":
+            response = html_report(path)
         else:
             response = send_file(path, mimetype=mime or "application/octet-stream", as_attachment=not mime)
     except OSError:

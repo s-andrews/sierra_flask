@@ -245,9 +245,11 @@ Set `DATA_FOLDER` to the directory containing the run folders, for example
 Sierra finds files under `*ligned/Project_*/Sample_*` and legacy GERALD folders
 with Summary.xml. Missing folders leave lane metadata available.
 Symlinks to result files and directories are excluded. HTML lane reports can run embedded JavaScript
-in a sandbox isolated from Sierra's origin. External scripts and network
-requests via fetch are blocked. Reports that require external libraries or
-browser storage may have limited functionality. Other data files download as attachments.
+in a sandbox isolated from Sierra's origin. Sierra inserts a small inline script from
+`menu/report_storage.js` before the report scripts. Each page gets private
+in-memory localStorage and sessionStorage that reset on reload. Cookie reads
+return an empty string and writes are ignored. External scripts and network
+requests via fetch are blocked. Source files and bulk downloads remain unchanged. Other data files download as attachments.
 File access follows sample permissions, including existing sample access keys.
 Only administrators can retrieve files for hidden samples.
 
