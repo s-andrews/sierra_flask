@@ -2,7 +2,7 @@
 {% block content %}
 <h1>Home</h1>
 {% if queue is not none %}
-<h2>Current queue status</h2>
+<h2>Current Queue Status</h2>
 <table>
 <tr><th>Run type</th><th>Registered</th><th>Received</th><th>Passed QC</th></tr>
 {% for name, counts in queue %}
@@ -12,7 +12,7 @@
 {% endfor %}
 </table>
 {% endif %}
-<h2>My active samples</h2>
+<h2>My Active Samples</h2>
 <table>
 <tr><th>ID</th><th>Sample</th><th>Run type</th><th>Received</th><th>Passed QC</th><th>Lanes run / requested</th></tr>
 {% for id, name, requested, received, passed, run, lanes in samples %}
@@ -21,7 +21,7 @@
 <tr><td colspan="6">No active samples</td></tr>
 {% endfor %}
 </table>
-<h2>Recent results</h2>
+<h2>Recent Results</h2>
 <table>
 <tr><th>Sample ID</th><th>Sample</th>{% if session.is_admin %}<th>Owner</th>{% endif %}<th>Lane ID</th></tr>
 {% for row in results %}

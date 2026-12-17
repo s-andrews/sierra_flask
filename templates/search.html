@@ -10,41 +10,48 @@
 {{ f.field('to','To date',values.get('to',''),'date') }}
 </div>
 {% endmacro %}
+{% macro type_filter(key, label, groups) %}
+<label>{{ label }}<select name="{{ key }}">
+<option value="">Any</option>
+{% for status, entries in groups.items() %}
+<optgroup label="{{ status }} {{ label|lower }}s">
+{% for id, name in entries %}
+<option value="{{ id }}"{% if request.args.get(key) == id|string %} selected{% endif %}>{{ name }}</option>
+{% endfor %}
+</optgroup>
+{% endfor %}
+</select></label>
+{% endmacro %}
 {% block content %}
 <h1>Search</h1>
-<p>Use * to match part of a name, folder or email address.</p>
-<details name="search-sections" {% if request.args.kind in [undefined,'samples'] %}open{% endif %}><summary>Samples</summary>
+<details name="search-sections"{% if request.args.kind == 'samples' %} open{% endif %}><summary>Samples</summary>
 <form class="search-form">
-{{ f.field('name','Sample name') }}{{ f.field('sample_id','Sample ID',type='number') }}{{ f.field('lane_id','Lane ID',type='number') }}
-{{ f.select('sample_type','Sample type',types,empty='Any') }}
+<div class="sample-name-filter">
+{{ f.field('name','Sample name',request.args.get('name','') if request.args.kind == 'samples' else '') }}
+<label><input type="checkbox" name="include_subsamples" value="1"{% if request.args.include_subsamples == '1' %} checked{% endif %}>Include subsamples</label>
+</div>
+{{ f.field('sample_id','Sample ID',type='number') }}{{ f.field('lane_id','Lane ID',type='number') }}
+{{ type_filter('sample_type','Sample type',types) }}
 {{ f.select('status','Status',[('Active','Active'),('Complete','Complete')],request.args.get('status',''),empty='Any') }}
 {{ f.select('user','Owner',users,request.args.get('user', session.person_id if not session.is_admin else ''), 'All accessible users') }}
 {{ dates(samples=true) }}
 <button name="kind" value="samples">Search samples</button></form></details>
 {% if session.is_admin %}
-<details name="search-sections" {% if request.args.kind == 'runs' %}open{% endif %}><summary>Runs</summary>
+<details name="search-sections"{% if request.args.kind == 'runs' %} open{% endif %}><summary>Runs</summary>
 <form class="search-form">
 {{ f.field('name','Run folder') }}{{ f.field('flowcell_id','Flowcell ID',type='number') }}{{ f.field('run_id','Run ID',type='number') }}
-<label>Run type<select name="run_type">
-<option value="">Any</option>
-{% for label, types in runs.items() %}
-<optgroup label="{{ label }}">
-{% for id, name in types %}
-<option value="{{ id }}"{% if request.args.run_type == id|string %} selected{% endif %}>{{ name }}</option>
-{% endfor %}
-</optgroup>
-{% endfor %}
-</select></label>
+{{ type_filter('run_type','Run type',runs) }}
 {{ dates() }}
 <button name="kind" value="runs">Search runs</button></form></details>
-<details name="search-sections" {% if request.args.kind == 'people' %}open{% endif %}><summary>People</summary>
+<details name="search-sections"{% if request.args.kind == 'people' %} open{% endif %}><summary>People</summary>
 <form class="search-form">{{ f.field('first_name','First name') }}{{ f.field('last_name','Last name') }}{{ f.field('email','Email') }}
 <button name="kind" value="people">Search people</button></form></details>
 {% endif %}
 {% if headers %}
+<section class="search-results">
 <h2>Results ({{ results|length }})</h2>
 {% if request.args.kind == 'samples' %}
-{{ f.table(headers, results, lane_column=6, lane_buttons=true, id_buttons={0: ('Sample', link)}) }}
+{{ f.table(headers, results, lane_column=headers|length - 1, lane_buttons=true, id_buttons={0: ('Sample', link)}) }}
 {% elif request.args.kind == 'runs' %}
 {{ f.table(headers, results, id_buttons={3: ('Flowcell', link)}) }}
 {% else %}
@@ -63,8 +70,20 @@
 {% else %}<tr><td colspan="6">No records found</td></tr>{% endfor %}
 </tbody></table>
 {% endif %}
+</section>
 {% endif %}
 <script>
+// Measure all natural widths before resizing any buttons to avoid repeated layouts.
+const resultButtons = document.querySelectorAll('.search-results td > .id-button');
+const columnWidths = new Map();
+for (const button of resultButtons) {
+    const column = button.parentElement.cellIndex;
+    columnWidths.set(column, Math.max(columnWidths.get(column) || 0, button.getBoundingClientRect().width));
+}
+for (const button of resultButtons) {
+    button.style.width = columnWidths.get(button.parentElement.cellIndex) + 'px';
+}
+
 const dateFilter = document.querySelector('select[name="date_type"]');
 function updateSampleDates() {
     for (const field of dateFilter.form.querySelectorAll('input[type="date"]')) {

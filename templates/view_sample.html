@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "forms.html" as f with context %}
+{% import "sheet.html" as ui with context %}
 {% block content %}
 <h1>Sample {{ sample.id }} · {{ sample.users_sample_name }}</h1>
 <table class="sample-details">
@@ -17,42 +18,26 @@
 {% if can_edit %}
 <p><a class="id-button" href="{{ url_for('menu.edit_sample', sample_id=sample.id) }}">Edit sample</a></p>
 {% endif %}
-<h2>Lanes</h2>{{ f.table(['ID','Flowcell ID','Lane number'],lanes,lane_column=0,lane_buttons=true) }}
-<details class="file-group" id="barcodes"{% if barcode_error or request.args.get('show_barcodes') %} open{% endif %}>
-<summary><h3>Barcodes ({{ codes|length }})</h3></summary>
-<table>
-<thead><tr><th>Name</th><th>First</th><th>Second</th>{% if can_edit %}<th>Delete</th>{% endif %}</tr></thead>
-<tbody>
-{% for id, name, first, second in codes %}
-<tr><td>{{ name }}</td><td>{{ first or '—' }}</td><td>{{ second or '—' }}</td>
-{% if can_edit %}
-<td>
-<form method="post" action="{{ url_for('menu.remove_barcode') }}"
-      onsubmit="if (!confirm('Are you sure you want to delete this barcode?')) return false; this.elements.confirmed.value='yes'">
-{{ f.token() }}
-<input type="hidden" name="sample_id" value="{{ sample.id }}">
-<input type="hidden" name="barcode_id" value="{{ id }}">
-<input type="hidden" name="confirmed" value="">
-<button aria-label="Delete barcode {{ name }}">Delete</button>
-</form>
-</td>
-{% endif %}</tr>
-{% else %}<tr><td colspan="{{ 4 if can_edit else 3 }}">No barcodes</td></tr>{% endfor %}
-</tbody></table>
-{% if can_edit %}
-<form class="barcode-entry" method="post" action="{{ url_for('menu.add_barcode', _anchor='barcodes') }}">
-{{ f.token() }}
-<input type="hidden" name="sample_id" value="{{ sample.id }}">
-{% if barcode_error %}<p role="alert">{{ barcode_error }}</p>{% endif %}
-<div class="fields">
-<label>Name<input name="name" maxlength="200" placeholder="Automatic if blank" value="{{ request.form.get('name','') }}"></label>
-{{ f.field('first','First',request.form.get('first',''),required=true) }}
-{{ f.field('second','Second',request.form.get('second','')) }}
-<button>Add barcode</button>
+<h2>Sequencing Lanes Run</h2>
+{{ f.table(['ID','Flowcell ID','Lane number','Date Run'],lanes,lane_column=0,lane_buttons=true) }}
+<h2 id="barcodes">Barcodes and Metadata</h2>
+<div class="sheet-tools">
+<a class="id-button" href="{{ url_for('menu.download_sheet', key=sample.id, authkey=request.args.get('authkey')) }}">Download sample sheet</a>
+{% if sheet.updated %}<small>Last updated{% if sheet.author %} by {{ sheet.author }}{% endif %} on {{ sheet.updated }} · Revision {{ sheet.revision }}</small>{% endif %}
 </div>
+{% if sheet.entries %}{{ ui.table(sheet) }}
+{% else %}<p>No barcodes or metadata recorded.</p>{% endif %}
+{% if can_edit %}
+{% if barcodes_locked %}<p>This sample has been run on a shared lane. You can update metadata and names while keeping the same barcode combinations.</p>{% endif %}
+<details>
+<summary>Upload replacement sheet</summary>
+<form method="post" enctype="multipart/form-data" class="sheet-replacement" action="{{ url_for('menu.replace_sheet', key=sample.id) }}">
+{{ f.token() }}
+{{ ui.file_input(required=true) }}
+<button>Upload</button>
 </form>
-{% endif %}
 </details>
+{% endif %}
 <h2 id="notes">Notes</h2>
 <table>
 <thead><tr><th>Date</th><th>Author</th><th>Note</th><th>Attachment</th></tr></thead>
@@ -63,8 +48,8 @@
 {% else %}<tr><td colspan="4">No notes</td></tr>{% endfor %}
 </tbody></table>
 {% if can_edit %}
-<details class="file-group">
-<summary><h3>Add a note</h3></summary>
+<details>
+<summary>Add a note</summary>
 <form class="sample-form" method="post" action="{{ url_for('menu.add_note') }}" enctype="multipart/form-data">
 {{ f.token() }}
 <input type="hidden" name="sample_id" value="{{ sample.id }}">
@@ -134,12 +119,12 @@ for (const button of document.querySelectorAll('.copy-link')) {
     });
 }
 </script>
-<details class="file-group">
-<summary><h3>Create a new sharing link</h3></summary>
+<details>
+<summary>Create a new sharing link</summary>
 <form class="sample-form" method="post" action="{{ url_for('menu.add_authkey') }}">
 {{ f.token() }}
 <input type="hidden" name="sample_id" value="{{ sample.id }}">
-<p>Anyone with the link can view this sample, its notes, attachments and available results without signing in until you revoke the link.</p>
+<p>Anyone with the link can view this sample, its barcodes, metadata, notes, attachments and available results without signing in until you revoke the link.</p>
 <label>Reason for link (optional)<input name="message" maxlength="200"></label>
 <button>Create link</button>
 </form>

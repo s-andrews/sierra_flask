@@ -16,12 +16,20 @@ def decode_lane_column(row, index):
 
 def owners():
     if session["is_admin"]:
-        people = rows("SELECT id,first_name,last_name FROM person ORDER BY last_name,first_name DESC")
+        people = rows("SELECT id,first_name,last_name,email FROM person ORDER BY last_name,first_name DESC")
     else:
-        people = rows("""SELECT person.id,person.first_name,person.last_name FROM person,person_permission
+        people = rows("""SELECT person.id,person.first_name,person.last_name,person.email FROM person,person_permission
                          WHERE person_permission.permission_person_id=%s AND person_permission.owner_person_id=person.id
                          ORDER BY person.last_name,person.first_name DESC""", (session["person_id"],))
-    return [(key, f"{first} {last}") for key, first, last in people]
+    return [(key, " ".join(filter(None, (first, last, f"({email})" if email else ""))))
+            for key, first, last, email in people]
+
+
+def type_groups(table):
+    groups = {"Active": [], "Retired": []}
+    for key, name, retired in rows(f"SELECT id,name,retired FROM {table} ORDER BY name"):
+        groups["Retired" if retired else "Active"].append((key, name))
+    return groups
 
 
 @menu.get("/search")
@@ -30,12 +38,8 @@ def search():
     kind = args.get("kind")
     if kind in ("runs", "people"):
         admin_only()
-    users = owners()
-    runs = {"Active run types": [], "Retired run types": []}
-    if session["is_admin"]:
-        for key, name, retired in rows("SELECT id,name,retired FROM run_type ORDER BY name"):
-            runs["Retired run types" if retired else "Active run types"].append((key, name))
-    choices = dict(users=users, types=rows("SELECT id,name FROM sample_type ORDER BY name"), runs=runs)
+    choices = dict(users=owners(), types=type_groups("sample_type"),
+                   runs=type_groups("run_type") if session["is_admin"] else {})
     if not kind:
         return render_template("search.html", **choices)
     params = []
@@ -47,27 +51,38 @@ def search():
             return
         if numeric and not value.isdecimal():
             raise BadRequest("IDs must be numbers.")
-        if "*" in value:
-            filters.append(column + " LIKE %s")
-            params.append(value.replace("%", r"\%").replace("_", r"\_").replace("*", "%"))
-        else:
-            filters.append(column + "=%s")
-            params.append(value)
+        filters.append(f"{column}=%s" if numeric else f"LOCATE(%s, {column}) > 0")
+        params.append(value)
 
     if kind == "samples":
         headers = ["ID", "Sample", "Type", "Lanes requested", "Received", "Owner", "Run lane IDs"]
         link = url_for("menu.view_sample") + "?sample_id="
-        sql = """SELECT sample.id,sample.users_sample_name,sample_type.name,sample.lanes_required,
-                 sample.received_date,concat_ws(' ',person.first_name,person.last_name),
+        include_subsamples = args.get("include_subsamples") == "1"
+        subsample_column = ""
+        if include_subsamples:
+            headers.insert(2, "Subsample")
+            subsample_column = "barcode.name,"
+        sql = f"""SELECT sample.id,sample.users_sample_name,{subsample_column}sample_type.name,sample.lanes_required,
+                 DATE_FORMAT(sample.received_date,'%%e %%b %%Y'),concat_ws(' ',person.first_name,person.last_name),
                  (SELECT group_concat(lane.id) FROM lane,flowcell,run WHERE lane.sample_id=sample.id
                   AND lane.flowcell_id=flowcell.id AND flowcell.run_id=run.id)
                  FROM sample LEFT JOIN sample_type ON sample_type.id=sample.sample_type_id
                  JOIN person ON sample.person_id=person.id"""
+        name = args.get("name", "").strip()
+        if include_subsamples:
+            sql += " LEFT JOIN barcode ON barcode.sample_id=sample.id"
+            if name:
+                # Limit the join so a parent-only match appears once, even on large sheets.
+                sql += " AND LOCATE(%s, barcode.name) > 0"
+                params.append(name)
+                filters.append("(LOCATE(%s, sample.users_sample_name) > 0 OR barcode.id IS NOT NULL)")
+                params.append(name)
+        else:
+            match("name", "sample.users_sample_name")
         if not session["is_admin"]:
             filters.append("person.id IN (SELECT owner_person_id FROM person_permission WHERE permission_person_id=%s)")
             params.append(session["person_id"])
         match("user", "person.id", True)
-        match("name", "sample.users_sample_name")
         match("sample_id", "sample.id", True)
         match("sample_type", "sample.sample_type_id", True)
         if args.get("lane_id"):
@@ -82,7 +97,8 @@ def search():
     elif kind == "runs":
         headers = ["Run ID", "Folder", "Date", "Flowcell ID", "Run type", "Instrument"]
         link = url_for("menu.flowcell") + "?flowcell_id="
-        sql = """SELECT run.id,run.run_folder_name,run.date,run.flowcell_id,run_type.name,instrument.description
+        sql = """SELECT run.id,run.run_folder_name,DATE_FORMAT(run.date,'%%e %%b %%Y'),
+                 run.flowcell_id,run_type.name,instrument.description
                  FROM run JOIN flowcell ON run.flowcell_id=flowcell.id
                  JOIN run_type ON flowcell.run_type_id=run_type.id JOIN instrument ON run.instrument_id=instrument.id"""
         match("run_id", "run.id", True)
@@ -121,7 +137,7 @@ def search():
         sql += " ORDER BY last_name,first_name"
     results = rows(sql, params)
     if kind == "samples":
-        results = [decode_lane_column(row, 6) for row in results]
+        results = [decode_lane_column(row, len(headers) - 1) for row in results]
     return render_template("search.html", headers=headers, results=results, link=link, **choices)
 
 

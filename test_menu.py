@@ -49,6 +49,14 @@ class MenuTests(unittest.TestCase):
         if "retired" not in schema.split("CREATE TABLE search_database (")[1].split(");")[0]:
             schema = schema.replace("CREATE TABLE search_database (",
                                     "CREATE TABLE search_database (retired TINYINT(1) NOT NULL DEFAULT 0,")
+        # The production barcode and sheet tables are transactional.
+        schema += "\nUSE sierra; ALTER TABLE barcode ENGINE=InnoDB;\n"
+        if "CREATE TABLE sample_sheet (" not in schema:
+            schema += """CREATE TABLE sample_sheet (
+                sample_id INT PRIMARY KEY, metadata LONGTEXT NOT NULL CHECK (JSON_VALID(metadata)),
+                revision INT UNSIGNED NOT NULL DEFAULT 1,
+                updated DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                updated_by INT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"""
         subprocess.run(["mariadb", "--no-defaults", "--protocol=socket", "-uroot", "-S", socket],
                        input=schema, text=True, check=True)
         connect = pymysql.connect
@@ -214,6 +222,25 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(page.count("<th>ID</th>"), 10)
         self.assertIn("<details", page.split('id="search_database">')[1].split("</section>")[0])
 
+    def test_new_sample_type_groups(self):
+        with app.app_context():
+            write("INSERT INTO sample_type (name,retired) VALUES ('New specimen',0),('Old specimen',1)")
+            write("INSERT INTO run_type (name,lanes,retired) VALUES ('New protocol',2,0),('Old protocol',2,1)")
+        page = self.client.get("/edit_sample").get_data(as_text=True)
+        self.assertIn('Species and Assembly<select name="database">', page)
+        self.assertIn('for="sheet-file">Barcodes and Metadata</label>', page)
+        for key, label, name in (("sample_type", "sample types", "specimen"), ("type", "run types", "protocol")):
+            options = page.split(f'<select name="{key}">')[1].split("</select>")[0]
+            active, retired = options.split(f'<optgroup label="Retired {label}">')
+            self.assertIn(f'<optgroup label="Active {label}">', active)
+            self.assertIn(f">New {name}</option>", active)
+            self.assertIn(f">Old {name}</option>", retired)
+            self.assertNotIn("[Retired]", options)
+        self.sign_in(2)
+        page = self.client.get("/edit_sample").data
+        self.assertNotIn(b"Old specimen", page)
+        self.assertNotIn(b"Old protocol", page)
+
     def test_retired_search_databases(self):
         config = "/configuration/search_database"
         self.assertIn(b'name="retired"', self.client.get(config).data)
@@ -280,13 +307,15 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b"15 Dec 2026", page)
         self.assertNotIn(b"10:15:00", page)
         self.assertNotIn(b"11:30:00", page)
-        section = re.search(rb'<details [^>]*id="barcodes"[^>]*>', page)
-        self.assertIsNotNone(section)
-        self.assertIn(b'class="file-group"', section[0])
-        self.assertNotIn(b" open", section[0])
-        self.assertIn(b"<summary><h3>Barcodes (1)</h3></summary>", page)
+        self.assertIn(b'<h2 id="barcodes">Barcodes and Metadata</h2>', page)
+        self.assertNotIn(b"/add_barcode", page)
+        self.assertNotIn(b"Download template", page)
+        self.assertNotIn(b"Format details", page)
+        self.assertNotIn(b'id="barcode-format"', page)
+        self.assertIn(b'<button>Upload</button>', page)
+        self.assertIn(b'name="sample_sheet"', page)
         self.assertIn(b"ACGT", page)
-        self.assertIn(b"Example", self.client.get("/search?kind=samples&name=Ex*").data)
+        self.assertIn(b"Example", self.client.get("/search?kind=samples&name=amp").data)
         self.submit("/change_details", action="grant", email="user1@example.org")
         with app.app_context():
             permission = one("SELECT id FROM person_permission WHERE owner_person_id=2 AND permission_person_id=1")[0]
@@ -620,7 +649,7 @@ class MenuTests(unittest.TestCase):
         self.sign_in(2)
         homepage = self.client.get("/").data
         self.assertNotIn(b"Pending Flowcells", homepage)
-        active = homepage.split(b"My active samples")[1].split(b"</table>")[0]
+        active = homepage.split(b"My Active Samples")[1].split(b"</table>")[0]
         self.assertIn(b"<td>Beta</td>", active)
         self.assertNotIn(b"<td>Alpha</td>", active)
         self.assertIn(b"<td>0 / 1</td>", active.split(b"<td>Beta</td>")[1].split(b"</tr>")[0])
@@ -635,9 +664,9 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.submit("/create_run", **data), "/")
         homepage = self.client.get("/").data
         self.assertNotIn(layout.encode(), homepage)
-        active = homepage.split(b"My active samples")[1].split(b"</table>")[0]
+        active = homepage.split(b"My Active Samples")[1].split(b"</table>")[0]
         self.assertNotIn(b"<td>Alpha</td>", active)
-        self.assertIn(b"<td>Alpha</td>", homepage.split(b"Recent results")[1])
+        self.assertIn(b"<td>Alpha</td>", homepage.split(b"Recent Results")[1])
         with app.app_context():
             self.assertEqual(one("""SELECT run.instrument_id,run.run_folder_name FROM run JOIN flowcell
                                 ON flowcell.run_id=run.id WHERE flowcell.id=%s AND run.flowcell_id=%s""",
@@ -776,7 +805,11 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b"0/2", page)
         self.assertNotIn(b'name="type"', self.client.get(edit).data)
         with app.app_context():
-            write("INSERT INTO run (flowcell_id,date) VALUES (%s,NOW())", cell)
+            write("INSERT INTO run (flowcell_id,date) VALUES (%s,'2026-11-24 15:45:00')", cell)
+        lanes = self.client.get(view).data.split(b"<h2>Sequencing Lanes Run</h2>")[1].split(b"</table>")[0]
+        self.assertIn(b"<th>Date Run</th>", lanes)
+        self.assertIn(b"24 Nov 2026", lanes)
+        self.assertNotIn(b"15:45:00", lanes)
         self.assertIn(b"1/2", self.client.get(view).data)
         with tempfile.TemporaryDirectory() as root, patch.dict(settings, FILES_DIR=root):
             self.assertEqual(self.client.post("/add_note", data=dict(csrf="test", sample_id=key, note="bad",
@@ -811,45 +844,253 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(self.client.get(edit).status_code, 403)
             self.assertEqual(self.client.post("/add_note", data=dict(csrf="test", sample_id=key, note="denied")).status_code, 403)
 
-    def test_single_barcodes(self):
-        with app.app_context():
-            key = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Barcode test')")
-            other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Other sample')")
-            foreign = write("INSERT INTO barcode (sample_id,name,5_prime_barcode) VALUES (%s,'Other','AA')", other)
+    def create_sheet_sample(self, content):
         self.sign_in(2)
-        self.submit("/add_barcode", sample_id=key, first="a a", second="ccc")
+        url = self.submit("/edit_sample", name="Sheet test", type=1, budget="AB",
+                          sample_sheet=(io.BytesIO(content), "test.csv"))
+        return int(url.split("=")[-1])
+
+    def sheet_preview(self, path, sheet, status=200, **fields):
+        response = self.client.post(path, data=dict(csrf="test", sample_sheet=(io.BytesIO(sheet), "data.csv"),
+                                                   **fields))
+        self.assertEqual(response.status_code, status, response.data[:500])
+        if status == 200:
+            self.assertIn(b"Confirm replacement", response.data)
+            return re.findall(r'name="preview" value="([^"]+)"', response.get_data(as_text=True))
+
+    def test_sheet_round_trip(self):
+        form = self.client.get("/edit_sample").data
+        self.assertIn(b"/sample_sheet/template", form)
+        template = self.client.get("/sample_sheet/template")
+        self.assertEqual(template.mimetype, "text/csv")
+        self.assertIn("Sierra_sample_sheet.csv", template.headers["Content-Disposition"])
+        self.assertTrue(template.data.startswith(b"\xef\xbb\xbfName,Barcode1,Barcode2,Genotype"))
+        content = ('Name,Barcode1,Barcode2,Cell type,ID\r\n'
+                   'First,N701,CC,"T cell, ""α""",001\r\nSecond,N702,TT,,002\r\n').encode()
+        key = self.create_sheet_sample(b"\xef\xbb\xbf" + content)
+        path = f"/sample_sheet/{key}"
+        original = b"\xef\xbb\xbf" + content.replace(b"N701", b"TAAGGCGA").replace(b"N702", b"CGTACTAG")
+        self.assertEqual(self.client.get(path).data, original)
         with app.app_context():
-            row = one("SELECT id,name,5_prime_barcode,3_prime_barcode FROM barcode WHERE sample_id=%s", key)
-            self.assertEqual(row[1:], ("Barcode-1", "AA", "CCC"))
-        for name, first, second in (("Test", "", "CCC"), ("Test", "AA", "CCC"),
-                                    ("Barcode-1", "GG", "CCC"), ("Test", "GG", ""),
-                                    ("Test", "G", "CCC"), ("Test", "GG", "CC")):
-            data = dict(csrf="test", sample_id=key, name=name, first=first, second=second)
-            response = self.client.post("/add_barcode", data=data)
-            self.assertEqual(response.status_code, 400)
-            self.assertIn(b'id="barcodes" open', response.data)
-            self.assertIn(b'role="alert"', response.data)
-        self.submit("/add_barcode", sample_id=key, first="AA", second="GGG")
-        delete = dict(sample_id=key, barcode_id=row[0], csrf="test")
-        self.assertEqual(self.client.post("/remove_barcode", data=delete).status_code, 400)
-        delete["confirmed"] = "yes"
-        self.assertEqual(self.client.post("/remove_barcode", data=dict(delete, barcode_id=foreign)).status_code, 404)
+            ids = dict(rows("SELECT name,id FROM barcode WHERE sample_id=%s", (key,)))
+        replacement = (b"Name,Barcode1,Barcode2,Condition\n"
+                       b"Second,N702,TT,Control\nRenamed,N701,CC,Treated\n")
+        preview = self.sheet_preview(path, replacement)
+        self.assertEqual(self.client.get(path).data, original)
+        self.assertEqual(self.client.post(path, data=dict(csrf="test", preview="invalid")).status_code, 400)
+        self.submit(path, preview=preview)
+        self.assertEqual(self.client.post(path, data=dict(csrf="test", preview=preview)).status_code, 409)
         with app.app_context():
-            reader = write("INSERT INTO person (email,is_admin) VALUES ('barcode-reader@example.org',0)")
+            self.assertEqual(one("SELECT revision,updated_by FROM sample_sheet WHERE sample_id=%s", key), (2, 2))
+            self.assertEqual(one("SELECT id FROM barcode WHERE sample_id=%s AND name='Renamed'", key), (ids["First"],))
+        saved = self.client.get(path).data
+        self.assertIn(b"Second,CGTACTAG,TT,Control\r\nRenamed", saved)
+        self.submit(path, preview=self.sheet_preview(path, saved + b"Third,N703,CC,\r\n"))
+        self.assertIn(b"Third,AGGCAGAA,CC,\r\n", self.client.get(path).data)
+        reduced = self.client.get(path).data.replace(b"Second,CGTACTAG,TT,Control\r\n", b"")
+        self.submit(path, preview=self.sheet_preview(path, reduced))
+        result = self.client.get(path).data
+        self.assertNotIn(b"Control", result)
+        self.assertIn(b"Treated", result)
+
+    def test_sheet_legacy_and_text_export(self):
+        with app.app_context():
+            key = write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,'Legacy sheet')")
+            bid = write("INSERT INTO barcode (sample_id,name,5_prime_barcode) VALUES (%s,'Old','TT')", key)
+        self.sign_in(2)
+        path = f"/sample_sheet/{key}"
+        self.assertEqual(self.client.get(path).data, b"\xef\xbb\xbfName,Barcode1,Barcode2\r\nOld,TT,\r\n")
+        text = b"Name,Barcode1,Barcode2,Value,Code\nOld,TT,,=1+1,'abc\nNew,AA,,<script>,003\n"
+        self.submit(path, preview=self.sheet_preview(path, text.replace(b",", b"\t")))
+        exported = self.client.get(path).data
+        self.assertIn(b",'=1+1,''abc", exported)
+        self.submit(path, preview=self.sheet_preview(path, exported))
+        self.assertEqual(self.client.get(path).data, exported)
+        view = self.client.get(f"/view_sample?sample_id={key}").data
+        self.assertIn(b"<td>=1+1</td>", view)
+        self.assertIn(b"&lt;script&gt;", view)
+        with app.app_context():
+            self.assertEqual(one("SELECT id FROM barcode WHERE sample_id=%s AND name='Old'", key), (bid,))
+        self.submit(path, preview=self.sheet_preview(path, b"Legacy,TT\n"))
+        self.assertEqual(self.client.get(path).data, b"\xef\xbb\xbfName,Barcode1,Barcode2\r\nLegacy,TT,\r\n")
+
+    def test_whole_sample_sheet(self):
+        content = b"\xef\xbb\xbfName,Barcode1,Barcode2,Tissue\r\nWhole,,,Liver\r\n"
+        key = self.create_sheet_sample(content)
+        path = f"/sample_sheet/{key}"
+        view = f"/view_sample?sample_id={key}"
+        with app.app_context():
+            self.assertIsNone(one("SELECT id FROM barcode WHERE sample_id=%s", key))
+            write("INSERT INTO sample_auth_key (sample_id,authkey) VALUES (%s,'SheetRead')", key)
+        page = self.client.get(view).data
+        self.assertIn(b"<td>Liver</td>", page)
+        self.assertNotIn(b"<th>Barcode1</th>", page)
+        self.assertNotIn(b"/add_barcode", page)
+        guest = app.test_client()
+        self.assertEqual(guest.get(path + "?authkey=wrong").status_code, 403)
+        self.assertEqual(guest.get(path + "?authkey=SheetRead").data, content)
+        self.assertNotIn(b"Upload replacement", guest.get(view + "&authkey=SheetRead").data)
+        edit = f"/edit_sample?sample_id={key}"
+        fields = dict(name="Updated sheet test", type=1, budget="AB")
+        changed = content.replace(b"Liver", b"Brain")
+        token = self.sheet_preview(edit, changed, **fields)
+        self.assertEqual(self.client.get(path).data, content)
+        self.assertEqual(self.client.post(path, data=dict(csrf="test", preview=token)).status_code, 403)
+        self.submit(edit, preview=token, **fields)
+        self.assertEqual(self.client.get(path).data, changed)
+        self.assertIn(b"Updated sheet test", self.client.get(view).data)
+        with app.app_context():
+            reader = write("INSERT INTO person (email,is_admin) VALUES ('sheet-reader@example.org',0)")
             write("INSERT INTO person_permission (owner_person_id,permission_person_id) VALUES (2,%s)", reader)
         self.sign_in(reader)
+        self.assertEqual(self.client.get(path).data, changed)
+        self.sheet_preview(path, content, status=403)
+        self.sign_in(1)
+        self.submit(path, preview=self.sheet_preview(path, content))
+        self.assertEqual(self.client.get(path).data, content)
+
+    def test_invalid_sheets(self):
+        self.sign_in(2)
+        header = b"Name,Barcode1,Barcode2,Group\n"
+        for content in (b"", header, b"Name,Barcode1,Barcode2,group,GROUP\nOne,A,C,1,2",
+                        b"Name,Barcode1,Barcode2,\nA,A,C,1", header + b"Row,A,C",
+                        header + b"A,,,1\nB,C,T,2", header + b"A,,A,1",
+                        header + b"A,AA,CC,1\nB,A,CC,2",
+                        header + b"A,AA:GG,CC,1\nB,GG,CC,2",
+                        header + b"A,AA,CC,1\na,GG,CC,2",
+                        header + b"A,AA,CC,1\nB,GG,,2"):
+            with self.subTest(content=content):
+                self.sheet_preview("/edit_sample", content, status=400, name="Invalid CSV", type=1)
+        with app.app_context():
+            self.assertIsNone(one("SELECT id FROM sample WHERE users_sample_name='Invalid CSV'"))
+
+    def test_sheet_lane_protection_and_rollback(self):
+        header = b"\xef\xbb\xbfName,Barcode1,Barcode2,Group\r\n"
+        original = header + b"A,AC,,Control\r\n"
+        key = self.create_sheet_sample(original)
+        path = f"/sample_sheet/{key}"
+        changed = original.replace(b"AC", b"TT")
+        token = self.sheet_preview(path, changed)
+        from menu import sheets
+        def fail_metadata(sql, *args):
+            if "INSERT INTO sample_sheet" in sql:
+                raise pymysql.OperationalError(1, "Injected failure")
+            return write(sql, *args)
+        with patch.object(sheets, "write", side_effect=fail_metadata):
+            self.assertEqual(self.client.post(path, data=dict(csrf="test", preview=token)).status_code, 503)
+        self.assertEqual(self.client.get(path).data, original)
+        with app.app_context():
+            other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Other occupant')")
+            write("INSERT INTO barcode (sample_id,name,5_prime_barcode) VALUES (%s,'X','TT')", other)
+            cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (1,1)")
+            for sid in (key, other):
+                write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, sid)
+        self.assertEqual(self.client.post(path, data=dict(csrf="test", preview=token)).status_code, 400)
+        self.sheet_preview(path, changed, status=400)
+        self.sheet_preview(path, original.replace(b"AC", b""), status=400)
+        allowed = original.replace(b"AC", b"GG")
+        token = self.sheet_preview(path, allowed)
+        with app.app_context():
+            write("INSERT INTO run (flowcell_id,run_folder_name,date) VALUES (%s,'sheet',NOW())", cell)
+        self.assertEqual(self.client.post(path, data=dict(csrf="test", preview=token)).status_code, 400)
+        self.assertEqual(self.client.get(path).data, original)
+        metadata = original.replace(b"Control", b"Treated")
+        self.submit(path, preview=self.sheet_preview(path, metadata))
+        self.assertEqual(self.client.get(path).data, metadata)
+
+        view = f"/view_sample?sample_id={key}"
+        self.assertIn(b"run on a shared lane", self.client.get(view).data)
+        self.sign_in(1)
+        self.assertNotIn(b"run on a shared lane", self.client.get(view).data)
+        self.sheet_preview(path, changed, status=400)
+        self.sheet_preview(path, allowed.replace(b"GG", b"GGG"), status=400)
+        self.assertEqual(self.client.get(path).data, metadata)
+        self.submit(path, preview=self.sheet_preview(path, allowed))
+        self.assertEqual(self.client.get(path).data, allowed)
+        self.submit(path, preview=self.sheet_preview(path, allowed + b"B,CC,,Control\r\n"))
+        self.submit(path, preview=self.sheet_preview(path, allowed))
+        self.assertEqual(self.client.get(path).data, allowed)
+
+    def test_owner_edits_after_single_sample_run(self):
+        key = self.create_sheet_sample(b"Name,Barcode1,Barcode2\nOne,AA,\n")
+        with app.app_context():
+            cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (1,2)")
+            write("INSERT INTO run (flowcell_id,run_folder_name,date) VALUES (%s,'single',NOW())", cell)
+            write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, key)
+            other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Different lane')")
+            write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,2)", cell, other)
         page = self.client.get(f"/view_sample?sample_id={key}").data
-        self.assertIn(b"Barcodes (2)", page)
         self.assertNotIn(b"/add_barcode", page)
         self.assertNotIn(b"/remove_barcode", page)
-        for path in ("/add_barcode", "/remove_barcode"):
-            self.assertEqual(self.client.post(path, data=delete).status_code, 403)
-        self.sign_in(1)
-        self.submit("/remove_barcode", **delete)
+        path = f"/sample_sheet/{key}"
+        sheet = b"Name,Barcode1,Barcode2,Group\nOne,GG,,New\n"
+        self.submit(path, preview=self.sheet_preview(path, sheet))
+        result = self.client.get(path)
+        self.assertIn(f"Sierra_sample_{key}.csv", result.headers["Content-Disposition"])
+        self.assertIn(b"One,GG,,New", result.data)
+
+    def test_sheet_only_barcode_changes(self):
+        key = self.create_sheet_sample(b"Name,Barcode1,Barcode2\nOne,AA,CCC\nTwo,AA,GGG\n")
+        for endpoint in ("/add_barcode", "/remove_barcode"):
+            self.assertEqual(self.client.post(endpoint, data=dict(csrf="test", sample_id=key)).status_code, 404)
+        for user in (1, 2):
+            self.sign_in(user)
+            page = self.client.get(f"/view_sample?sample_id={key}").data
+            self.assertNotIn(b"sheet-scroll", page)
+            self.assertIn(b"<th>Barcode1</th><th>Barcode2</th>", page)
+            self.assertIn(b'<td class="sequence">AA</td><td class="sequence">CCC</td>', page)
+            self.assertNotIn(b"/remove_barcode", page)
+            self.assertNotIn(b"Delete barcode", page)
+
+    def test_search_sections_and_literal_text(self):
         with app.app_context():
-            self.assertEqual(one("SELECT name FROM barcode WHERE sample_id=%s", key), ("Barcode-2",))
-        self.assertEqual(self.client.post("/add_barcode", data=dict(csrf="test", sample_id=other,
-                                                                   first="CC", second="GG")).status_code, 400)
+            write("INSERT INTO sample_type (name,retired) VALUES ('LiveType',0),('HistoricType',1)")
+            write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,%s),(2,%s)",
+                  "Before*%_After", "Before123After")
+            write("INSERT INTO person (first_name,last_name,email) VALUES ('Alexandra','Anderson','special@example.org')")
+        page = self.client.get("/search").data
+        self.assertEqual(page.count(b'<details name="search-sections">'), 3)
+        self.assertNotIn(b'Use *', page)
+        self.assertIn(b"Alexandra Anderson (special@example.org)", page)
+        groups = dict(re.findall(rb'<optgroup label="([^"]+)">(.*?)</optgroup>', page, re.S))
+        self.assertIn(b'>LiveType</option>', groups[b"Active sample types"])
+        self.assertIn(b'>HistoricType</option>', groups[b"Retired sample types"])
+        for text in ("*", "%", "_", "ore*%_A"):
+            result = self.client.get("/search", query_string=dict(kind="samples", name=text)).data
+            self.assertIn(b"Before*%_After", result)
+            self.assertNotIn(b"Before123After", result)
+            self.assertEqual(result.count(b'<details name="search-sections" open>'), 1)
+        for field, value in (("first_name", "exan"), ("last_name", "ders"), ("email", "cial@exa")):
+            result = self.client.get("/search", query_string={"kind": "people", field: value}).data
+            self.assertIn(b"special@example.org", result.split(b"<tbody>")[1])
+
+    def test_subsample_search(self):
+        key = self.create_sheet_sample(b"Name,Barcode1,Barcode2\nFind*One,AA,\nFind*Two,TT,\nOther,GG,\n")
+        with app.app_context():
+            other = write("INSERT INTO sample (person_id,users_sample_name) VALUES (1,'Private parent')")
+            write("INSERT INTO barcode (sample_id,name,5_prime_barcode) VALUES (%s,'Find*Private','CC')", other)
+            cell = write("INSERT INTO flowcell (run_type_id,available_lanes) VALUES (1,1)")
+            run = write("INSERT INTO run (flowcell_id,date) VALUES (%s,NOW())", cell)
+            write("UPDATE flowcell SET run_id=%s WHERE id=%s", run, cell)
+            lane = write("INSERT INTO lane (flowcell_id,sample_id,lane_number) VALUES (%s,%s,1)", cell, key)
+        def search(**args):
+            return self.client.get("/search", query_string=dict(kind="samples", **args)).get_data(as_text=True)
+        normal = search(name="ind*")
+        self.assertNotIn("<th>Subsample</th>", normal)
+        self.assertIn("Test User (user0@example.org)", normal)
+        self.assertIn("Results (0)", normal)
+        page = search(name="ind*", include_subsamples=1)
+        self.assertIn("<th>Subsample</th>", page)
+        self.assertIn('name="include_subsamples" value="1" checked', page)
+        self.assertIn("Find*One", page)
+        self.assertIn("Find*Two", page)
+        self.assertNotIn("Find*Private", page)
+        self.assertEqual(page.count(f'href="/view_sample?sample_id={key}"'), 2)
+        self.assertEqual(page.count(f'href="/view_lane?lane_id={lane}"'), 2)
+        parent = search(name="Sheet test", include_subsamples=1, sample_id=key)
+        self.assertEqual(parent.count(f'href="/view_sample?sample_id={key}"'), 1)
+        self.assertNotIn("Find*One", parent)
+        self.assertIn("Results (0)", search(name="ind*", include_subsamples=1, sample_id=other))
 
     def test_search_dates_and_run_types(self):
         with app.app_context():
@@ -859,16 +1100,20 @@ class MenuTests(unittest.TestCase):
             run = write("""INSERT INTO run (flowcell_id,instrument_id,date,run_folder_name)
                         VALUES (%s,%s,'2026-12-14 23:59:59','DateTestFolder')""", cell, machine)
             write("UPDATE flowcell SET run_id=%s WHERE id=%s", run, cell)
-            sample = write("""INSERT INTO sample (person_id,users_sample_name,submitted_date)
-                           VALUES (2,'DateTestSample','2026-12-14 23:59:59')""")
+            sample = write("""INSERT INTO sample (person_id,users_sample_name,submitted_date,received_date)
+                           VALUES (2,'DateTestSample','2026-12-14 23:59:59','2026-12-14 23:59:59')""")
         page = self.client.get("/search").data
         self.assertEqual(page.count(b'<input type="date"'), 4)
-        active, retired = re.findall(rb'<optgroup label="[^"]+">(.*?)</optgroup>', page, re.S)
+        self.assertIn(b"DateTestFolder", self.client.get("/search?kind=runs&name=TestFol").data)
+        active, retired = re.findall(rb'<optgroup label="[^"]+ run types">(.*?)</optgroup>', page, re.S)
         self.assertIn(b'>Test</option>', active)
         self.assertIn(b'>Past type</option>', retired)
         for query, label in [(f"kind=runs&run_type={kind}", b"DateTestFolder"),
                              (f"kind=samples&sample_id={sample}&date_type=submitted", b"DateTestSample")]:
             url = "/search?" + query
+            results = self.client.get(url).data.split(b'<section class="search-results">')[1]
+            self.assertIn(b"14 Dec 2026", results)
+            self.assertNotIn(b"23:59:59", results)
             for dates in ("&from=&to=", "&from=2026-12-14", "&to=2026-12-14", "&from=2026-12-14&to=2026-12-14"):
                 self.assertIn(label, self.client.get(url + dates).data)
             for dates in ("&from=2026-12-15", "&to=2026-12-13"):
@@ -884,8 +1129,8 @@ class MenuTests(unittest.TestCase):
         self.sign_in(2)
         url = f"/view_sample?sample_id={key}"
         page = self.client.get(url).data
-        for title in ("Add a note", "Create a new sharing link"):
-            self.assertIn(f'<details class="file-group">\n<summary><h3>{title}</h3>'.encode(), page)
+        for title in ("Upload replacement sheet", "Add a note", "Create a new sharing link"):
+            self.assertIn(f'<details>\n<summary>{title}</summary>'.encode(), page)
         self.assertIn(b"No sharing links", page)
         self.assertNotIn(b'class="copy-link"', page)
         self.assertEqual(self.submit("/add_authkey", sample_id=key, message="Review"), url + "#sharing")

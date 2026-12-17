@@ -8,7 +8,6 @@ from werkzeug.exceptions import BadRequest
 
 from . import admin_only, menu, one, required, rows, settings, write
 from .mail import send_mail
-from .samples import barcode_lock
 
 
 @menu.route("/new_flowcell", methods=["GET", "POST"])
@@ -110,6 +109,18 @@ def layout(key):
                            assignments=assignments, default_lane=default_lane, key=key, run=run, run_id=run_id)
 
 
+@contextmanager
+def barcode_lock(key):
+    # The legacy schema has no unique constraint on sample barcode pairs.
+    lock = f"sierra.barcode.{key}"
+    if one("SELECT GET_LOCK(%s,5)", lock) != (1,):
+        abort(409, "Barcodes are being updated. Please try again.")
+    try:
+        yield
+    finally:
+        one("SELECT RELEASE_LOCK(%s)", lock)
+
+
 def assign_sample(key, number, sample, occupants):
     if sample in occupants:
         raise BadRequest("This sample is already assigned to that lane.")
@@ -125,7 +136,7 @@ def assign_sample(key, number, sample, occupants):
                  (SELECT count(*) FROM lane WHERE sample_id=%s)""", sample, sample)
 
 
-def validate_lane_barcodes(sample_ids):
+def validate_lane_barcodes(sample_ids, replacement=None):
     placeholders = ",".join(["%s"] * len(sample_ids))
     data = rows(f"""SELECT sample_id,5_prime_barcode,3_prime_barcode FROM barcode
                     WHERE sample_id IN ({placeholders})""", sample_ids)
@@ -133,6 +144,9 @@ def validate_lane_barcodes(sample_ids):
     for sid, first, second in data:
         codes[sid].append((first, second))
 
+    if replacement is not None:
+        sid, proposed = replacement
+        codes[sid] = proposed
     lengths = None
     seen = {}
     for sid in sample_ids:

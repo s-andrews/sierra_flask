@@ -1,0 +1,41 @@
+{% macro file_input(required=false) %}
+<input type="file" id="sheet-file"{% if required %} aria-label="Sample sheet"{% endif %} name="sample_sheet" accept=".csv,text/csv,.tsv,.txt,text/tab-separated-values" {% if required %}required{% endif %}>
+{% endmacro %}
+
+{% macro upload(label) %}
+<label for="sheet-file">{{ label }}</label>
+<div class="sheet-tools">
+<a href="{{ url_for('menu.sheet_template') }}">Download template</a>
+<a href="#barcode-format" aria-haspopup="dialog" onclick="document.getElementById('barcode-format').showModal(); return false">Format details</a>
+</div>
+{{ file_input() }}
+<dialog id="barcode-format" aria-labelledby="barcode-format-title">
+<h2 id="barcode-format-title">Barcodes and Metadata format</h2>
+<p>Download and edit the template file to add barcode and metdata information.</p>
+<p>Do not change the names or order of the first 3 columns (Name, Barcode1, Barcode2).  If you are using only a single barcode then just leave Barcode2 values blank. You can add as many additional columns as you like to record the relevant experimental metadata for the sub-samples in your data. Subsample names must be unique. All subsamples must have something recorded for each metadata column</p>
+<table><thead><tr><th>Name</th><th>Barcode1</th><th>Barcode2</th><th>Genotype</th><th>Treatment</th></tr></thead>
+<tbody>
+<tr><td>Control</td><td>ACGT</td><td>GTTA</td><td>WT</td><td>Untreated</td></tr>
+<tr><td>Treated</td><td>AGGC</td><td>TGCA</td><td>WT</td><td>Treated</td></tr>
+<tr><td>KO</td><td>CCAT</td><td>ATTG</td><td>ABC1 dKO</td><td>Untreated</td></tr>
+</tbody></table>
+<p>If you have a sample with no barcodes then you can still submit a sample sheet containing a single row with no name or barcode information. You can add other metadata columns to record this information.</p>
+<button type="button" onclick="this.closest('dialog').close()">Close</button>
+</dialog>
+{% endmacro %}
+
+{% macro table(sheet) %}
+<table class="sheet-table">
+<thead><tr><th>Name</th>
+{% if sheet.barcoded %}<th>Barcode1</th><th>Barcode2</th>{% endif %}
+{% for field in sheet.columns %}<th>{{ field }}</th>{% endfor %}
+</tr></thead>
+<tbody>
+{% for entry in sheet.entries %}
+<tr><td>{{ entry.name }}</td>
+{% if sheet.barcoded %}<td class="sequence">{{ entry.first }}</td><td class="sequence">{{ entry.second or '—' }}</td>{% endif %}
+{% for value in entry.values %}<td>{{ value }}</td>{% endfor %}
+</tr>
+{% endfor %}
+</tbody></table>
+{% endmacro %}
