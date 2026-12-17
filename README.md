@@ -244,8 +244,10 @@ Set `DATA_FOLDER` to the directory containing the run folders, for example
 `/home/ubuntu/data`. Restart Flask after changing the configuration.
 Sierra finds files under `*ligned/Project_*/Sample_*` and legacy GERALD folders
 with Summary.xml. Missing folders leave lane metadata available.
-Symlinks to result files and directories are excluded. Reports open in a
-sandbox with scripts disabled. Other data files download as attachments.
+Symlinks to result files and directories are excluded. HTML lane reports can run embedded JavaScript
+in a sandbox isolated from Sierra's origin. External scripts and network
+requests via fetch are blocked. Reports that require external libraries or
+browser storage may have limited functionality. Other data files download as attachments.
 File access follows sample permissions, including existing sample access keys.
 Only administrators can retrieve files for hidden samples.
 

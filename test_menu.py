@@ -358,7 +358,10 @@ class MenuTests(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / "test_AAAA_L001_R1.fastq.gz").write_bytes(b"example data")
             (folder / "test_BBBB_L001_R1.fastq.gz").write_bytes(b"second")
-            (folder / "test_AAAA_L001_fastqc.html").write_text("<p>Report</p>")
+            reports = ("test_AAAA_L001_fastqc.html", "test_L001_multiqc_report.html",
+                       "test_L001_web_summary.html", "test_L001_custom.htm")
+            for report_name in reports:
+                (folder / report_name).write_text("<script>document.title = 'Ready'</script>")
             (folder / "test_L002_other.txt").write_text("other lane")
             (folder / "test_L001_link.txt").symlink_to(folder / "test_L002_other.txt")
             (folder / "test_L001_finished.txt").touch()
@@ -385,9 +388,15 @@ class MenuTests(unittest.TestCase):
             with self.client.get(url) as response:
                 self.assertEqual(response.data, b"example data")
                 self.assertIn("attachment", response.headers["Content-Disposition"])
-            with self.client.get(base + "test_AAAA_L001_fastqc.html") as response:
-                self.assertEqual(response.mimetype, "text/html")
-                self.assertIn("sandbox", response.headers["Content-Security-Policy"])
+                self.assertNotIn("allow-scripts", response.headers["Content-Security-Policy"])
+            for report_name in reports:
+                with self.client.get(base + report_name) as response:
+                    self.assertEqual(response.mimetype, "text/html")
+                    policy = response.headers["Content-Security-Policy"].split("; ")
+                    self.assertIn("sandbox allow-scripts", policy)
+                    self.assertIn("script-src 'unsafe-inline'", policy)
+                    self.assertIn("default-src 'none'", policy)
+                    self.assertNotIn("allow-same-origin", response.headers["Content-Security-Policy"])
             self.sign_in(2)
             self.assertEqual(self.client.get(page).status_code, 403)
             self.assertEqual(self.client.get(url).status_code, 403)

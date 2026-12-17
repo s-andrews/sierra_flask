@@ -125,7 +125,14 @@ def deliver(path, mime):
     except OSError:
         abort(404)
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"
+    if mime == "text/html":
+        # Reports need embedded scripts. Keep their origin isolated from Sierra.
+        policy = ("sandbox allow-scripts; default-src 'none'; base-uri 'none'; "
+                  "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                  "img-src 'self' data: blob:; font-src data:; worker-src blob:")
+    else:
+        policy = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"
+    response.headers["Content-Security-Policy"] = policy
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cache-Control"] = "private, no-store"
     return response
