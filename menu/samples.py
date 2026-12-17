@@ -46,9 +46,13 @@ def sample_record(key, edit=False):
 
 
 def options(table, current=None):
-    return {key: ("[Retired] " if retired else "") + name
-            for key, name, retired in rows(f"SELECT id,name,retired FROM {table} ORDER BY retired,name")
-            if not retired or session["is_admin"] or key == current}
+    choices, groups = {}, {}
+    for key, name, retired in rows(f"SELECT id,name,retired FROM {table} ORDER BY retired,name"):
+        if retired and not session["is_admin"] and key != current:
+            continue
+        choices[key] = ("[Retired] " if retired else "") + name
+        groups.setdefault("Retired" if retired else "Active", []).append((key, name))
+    return choices, groups
 
 
 def choice(key, choices, optional=False):
@@ -69,9 +73,9 @@ def edit_sample():
         abort(400)
     sample = sample_record(key, edit=True) if key else {}
     assigned = one("SELECT count(*) FROM lane WHERE sample_id=%s", key)[0] if editing else 0
-    runs = options("run_type", sample.get("run_type_id") if editing else None)
-    types = options("sample_type", sample.get("sample_type_id") if editing else None)
-    adapters = options("adapter", sample.get("adapter_id") if editing else None)
+    runs, run_groups = options("run_type", sample.get("run_type_id") if editing else None)
+    types, type_groups = options("sample_type", sample.get("sample_type_id") if editing else None)
+    adapters, _ = options("adapter", sample.get("adapter_id") if editing else None)
     databases = rows("""SELECT id,species,assembly,retired FROM search_database
                         WHERE retired=0 OR %s ORDER BY retired,species,assembly DESC""", (session["is_admin"],))
     database_ids = {row[0] for row in databases}
@@ -98,6 +102,7 @@ def edit_sample():
             label = f"{species} · {assembly}" if assembly else species
             groups.setdefault(group, []).append((db_id, label))
         return render_template("sample.html", requested=requested, sample=sample, runs=runs, types=types, adapters=adapters,
+                               run_groups=run_groups, type_groups=type_groups,
                                databases=groups, keep_mapping=keep_mapping, users=users, codes=codes, editing=editing, assigned=assigned)
     name = required("name")
     if len(name) > 50:

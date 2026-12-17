@@ -1,9 +1,9 @@
 {% macro file_input(required=false) %}
-<input type="file" id="sheet-file" aria-label="Sample sheet" name="sample_sheet" accept=".csv,text/csv,.tsv,.txt,text/tab-separated-values" {% if required %}required{% endif %}>
+<input type="file" id="sheet-file"{% if required %} aria-label="Sample sheet"{% endif %} name="sample_sheet" accept=".csv,text/csv,.tsv,.txt,text/tab-separated-values" {% if required %}required{% endif %}>
 {% endmacro %}
 
-{% macro upload() %}
-<label for="sheet-file">Sample sheet (optional)</label>
+{% macro upload(label) %}
+<label for="sheet-file">{{ label }}</label>
 <div class="sheet-tools">
 <a href="{{ url_for('menu.sheet_template') }}">Download template</a>
 <a href="#barcode-format" aria-haspopup="dialog" onclick="document.getElementById('barcode-format').showModal(); return false">Format details</a>

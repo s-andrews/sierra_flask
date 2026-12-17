@@ -1,12 +1,28 @@
 {% extends "base.html" %}
 {% import "forms.html" as f with context %}
 {% import "sheet.html" as ui with context %}
+{% macro type_select(key, label, choices, groups, selected, empty=none) %}
+{% if editing %}
+{{ f.select(key, label, choices.items(), selected, empty) }}
+{% else %}
+<label>{{ label }}<select name="{{ key }}">
+{% if empty %}<option value="">{{ empty }}</option>{% endif %}
+{% for status, entries in groups.items() %}
+<optgroup label="{{ status }} {{ label|lower }}s">
+{% for id, name in entries %}
+<option value="{{ id }}"{% if id == selected %} selected{% endif %}>{{ name }}</option>
+{% endfor %}
+</optgroup>
+{% endfor %}
+</select></label>
+{% endif %}
+{% endmacro %}
 {% block content %}
 <h1>{% if editing %}Edit sample {{ sample.id }}{% else %}Add New Sample{% endif %}</h1>
 {% if sample and not editing %}<p><a href="{{ url_for('menu.view_sample', sample_id=sample.id) }}">View sample {{ sample.id }}</a> or enter another sample below.</p>{% endif %}
 <form class="sample-form" method="post" enctype="multipart/form-data">{{ f.token() }}
 {{ f.field('name','Sample name',sample.users_sample_name if editing else '',required=true) }}
-{{ f.select('sample_type','Sample type',types.items(),sample.sample_type_id,'Unknown') }}
+{{ type_select('sample_type','Sample type',types,type_groups,sample.sample_type_id,'Unknown') }}
 {% if session.is_admin %}
 {{ f.select('user','Owner',users.items(),sample.person_id or session.person_id) }}
 {{ f.field('lanes_required','Lanes required',requested,'number',true) }}
@@ -14,9 +30,9 @@
 {% if codes %}{{ f.select('budget','Budget code',codes.items(),sample.budget_code,'No code' if session.is_admin or (editing and not sample.budget_code) else none) }}{% endif %}
 {% if assigned %}
 <p>Run type · {{ runs.get(sample.run_type_id, 'Unknown') }} (locked after lane assignment)</p>
-{% else %}{{ f.select('type','Run type',runs.items(),sample.run_type_id) }}{% endif %}
+{% else %}{{ type_select('type','Run type',runs,run_groups,sample.run_type_id) }}{% endif %}
 {{ f.select('adapter','Adapter',adapters.items(),sample.adapter_id,'Unknown') }}
-<label>Search database<select name="database">
+<label>{{ "Search database" if editing else "Species and Assembly" }}<select name="database">
 {% if keep_mapping %}<option value="keep" selected>Keep current mapping</option>{% endif %}
 <option value="">No mapping</option>
 {% for group, assemblies in databases.items() %}
@@ -27,7 +43,7 @@
 </optgroup>
 {% endfor %}
 </select></label>
-{{ ui.upload() }}
+{{ ui.upload('Sample sheet (optional)' if editing else 'Barcodes and Metadata') }}
 {% if editing %}<p>Uploading a replacement sheet will open a review before saving.
 <a href="{{ url_for('menu.download_sheet', key=sample.id) }}">Download current sheet</a></p>{% endif %}
 <label>Note<textarea name="note"></textarea></label>

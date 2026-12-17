@@ -222,6 +222,25 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(page.count("<th>ID</th>"), 10)
         self.assertIn("<details", page.split('id="search_database">')[1].split("</section>")[0])
 
+    def test_new_sample_type_groups(self):
+        with app.app_context():
+            write("INSERT INTO sample_type (name,retired) VALUES ('New specimen',0),('Old specimen',1)")
+            write("INSERT INTO run_type (name,lanes,retired) VALUES ('New protocol',2,0),('Old protocol',2,1)")
+        page = self.client.get("/edit_sample").get_data(as_text=True)
+        self.assertIn('Species and Assembly<select name="database">', page)
+        self.assertIn('for="sheet-file">Barcodes and Metadata</label>', page)
+        for key, label, name in (("sample_type", "sample types", "specimen"), ("type", "run types", "protocol")):
+            options = page.split(f'<select name="{key}">')[1].split("</select>")[0]
+            active, retired = options.split(f'<optgroup label="Retired {label}">')
+            self.assertIn(f'<optgroup label="Active {label}">', active)
+            self.assertIn(f">New {name}</option>", active)
+            self.assertIn(f">Old {name}</option>", retired)
+            self.assertNotIn("[Retired]", options)
+        self.sign_in(2)
+        page = self.client.get("/edit_sample").data
+        self.assertNotIn(b"Old specimen", page)
+        self.assertNotIn(b"Old protocol", page)
+
     def test_retired_search_databases(self):
         config = "/configuration/search_database"
         self.assertIn(b'name="retired"', self.client.get(config).data)
