@@ -33,7 +33,7 @@ summary { cursor:pointer; font-weight:bold }
 .results { table-layout:fixed; overflow-wrap:anywhere }
 .results th:first-child { width:50% }
 .results th:nth-child(2) { width:6rem }
-#barcodes td:nth-child(2), #barcodes td:nth-child(3),
+.sheet-table .sequence,
 .results td:first-child, .results td:last-child {
   font-family:ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
@@ -97,7 +97,7 @@ summary { cursor:pointer; font-weight:bold }
 
 .month-picker { border:0; margin:0; padding:0; display:flex; gap:.5rem }
 .month-picker legend { padding:0 }
-#barcode-format { max-width:min(32rem,80vw); padding:1.5rem; border:0; border-radius:.5rem; color:inherit }
+#barcode-format { max-width:min(42rem,80vw); padding:1.5rem; border:0; border-radius:.5rem; color:inherit }
 #barcode-format h2 { margin-top:0 }
 #barcode-format::backdrop { background:rgb(25 52 74 / 45%) }
 .configuration-links { display:flex; flex-wrap:wrap; gap:.5rem }
@@ -134,3 +134,15 @@ summary { cursor:pointer; font-weight:bold }
 #bulk .failed { color:#972323 }
 .manifest-help { padding:0 1rem }
 .manifest-help pre { padding:.75rem; background:#edf4f8 }
+
+.sheet-content { padding:0 1rem 1rem }
+.sheet-tools { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:center; margin:.75rem 0 }
+.sheet-scroll { max-height:55vh; overflow:auto }
+.sheet-content details[open] .sample-form { margin-top:.75rem }
+#barcodes .sheet-content details:not([open]) summary::after { transform:rotate(-45deg) }
+.sheet-table { border-collapse:separate; border-spacing:0 }
+.sheet-table :is(th,td) { max-width:30rem; overflow-wrap:anywhere; white-space:pre-wrap; min-width:6rem }
+.sheet-table th { position:sticky; top:0; z-index:2 }
+.sheet-table tr > :first-child { position:sticky; left:0; z-index:1 }
+.sheet-table td:first-child { background:white }
+.sheet-table th:first-child { z-index:3 }

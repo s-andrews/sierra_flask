@@ -59,7 +59,7 @@ def authorize():
             abort(403)
     if request.endpoint in ("menu.password_reset", "menu.activate", "menu.bulk_file"):
         return
-    if (request.endpoint in ("menu.view_lane", "menu.download", "menu.view_sample", "menu.note_file")
+    if (request.endpoint in ("menu.view_lane", "menu.download", "menu.download_sheet", "menu.view_sample", "menu.note_file")
             and request.args.get("authkey") and not session.get("person_id")):
         # These handlers check the sample-specific key before returning data.
         return
@@ -77,7 +77,7 @@ def authorize():
 @menu.after_request
 def protect_shared_links(response):
     if (request.args.get("authkey") or request.args.get("bulk")
-            or request.endpoint in ("menu.view_sample", "menu.add_barcode", "menu.activate")):
+            or request.endpoint in ("menu.view_sample", "menu.add_barcode", "menu.activate", "menu.replace_sheet", "menu.edit_sample")):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "private, no-store"
     return response

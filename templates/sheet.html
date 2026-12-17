@@ -1,0 +1,52 @@
+{% import "forms.html" as f with context %}
+{% macro upload(required=false) %}
+<label for="sheet-file">Sample sheet{% if not required %} (optional){% endif %}</label>
+<div class="sheet-tools">
+<a href="{{ url_for('menu.sheet_template') }}">Download template</a>
+<a href="#barcode-format" aria-haspopup="dialog" onclick="document.getElementById('barcode-format').showModal(); return false">Format details</a>
+</div>
+<input type="file" id="sheet-file" name="sample_sheet" accept=".csv,text/csv,.tsv,.txt,text/tab-separated-values" {% if required %}required{% endif %}>
+<dialog id="barcode-format" aria-labelledby="barcode-format-title">
+<h2 id="barcode-format-title">Sample sheet format</h2>
+<p>Save as CSV UTF-8 (comma delimited) (up to 2 MiB and 10,000 data rows). Import columns as text in a spreadsheet to preserve identifiers such as 001.</p>
+<p>Keep the first three headings in order. Give each row a unique name. Add, rename or remove any metadata columns after Barcode2. Each heading must be unique and every row must have the same number of fields.</p>
+<table><thead><tr><th>Name</th><th>Barcode1</th><th>Barcode2</th><th>Genotype</th><th>Treatment</th></tr></thead>
+<tbody>
+<tr><td>Single</td><td>ACGT</td><td></td><td>WT</td><td>Control</td></tr>
+<tr><td>Double</td><td>ACGT</td><td>TGCA</td><td>KO</td><td>Treated</td></tr>
+<tr><td>Whole sample</td><td></td><td></td><td>WT</td><td>Control</td></tr>
+</tbody></table>
+<p>The rows above are separate examples. Choose one format per sheet. For whole-sample metadata use exactly one row with both barcode fields blank. For barcoded samples use unique combinations and consistent lengths for each barcode. Known aliases are accepted.</p>
+<p>Earlier tab-delimited sheets are accepted. Legacy headerless barcode files with two or three columns are also supported. Replacing a sheet with one of these removes its metadata.</p>
+<button type="button" onclick="this.closest('dialog').close()">Close</button>
+</dialog>
+{% endmacro %}
+
+{% macro table(sheet, key=none, editable=false) %}
+<div class="sheet-scroll">
+<table class="sheet-table">
+<thead><tr><th>Name</th>
+{% if sheet.barcoded %}<th>First</th><th>Second</th>{% endif %}
+{% for field in sheet.columns %}<th>{{ field }}</th>{% endfor %}
+{% if editable and sheet.barcoded %}<th>Delete</th>{% endif %}
+</tr></thead>
+<tbody>
+{% for entry in sheet.entries %}
+<tr><td>{{ entry.name }}</td>
+{% if sheet.barcoded %}<td class="sequence">{{ entry.first }}</td><td class="sequence">{{ entry.second or '—' }}</td>{% endif %}
+{% for value in entry.values %}<td>{{ value }}</td>{% endfor %}
+{% if editable and sheet.barcoded %}
+<td><form method="post" action="{{ url_for('menu.remove_barcode') }}"
+          onsubmit="if (!confirm('Are you sure you want to delete this barcode and its metadata?')) return false; this.elements.confirmed.value='yes'">
+{{ f.token() }}
+<input type="hidden" name="sample_id" value="{{ key }}">
+<input type="hidden" name="barcode_id" value="{{ entry.barcode_id }}">
+<input type="hidden" name="confirmed" value="">
+<button aria-label="Delete barcode {{ entry.name }}">Delete</button>
+</form></td>
+{% endif %}
+</tr>
+{% endfor %}
+</tbody></table>
+</div>
+{% endmacro %}

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "forms.html" as f with context %}
+{% import "sheet.html" as ui with context %}
 {% block content %}
 <h1>{% if editing %}Edit sample {{ sample.id }}{% else %}Add New Sample{% endif %}</h1>
 {% if sample and not editing %}<p><a href="{{ url_for('menu.view_sample', sample_id=sample.id) }}">View sample {{ sample.id }}</a> or enter another sample below.</p>{% endif %}
@@ -26,22 +27,10 @@
 </optgroup>
 {% endfor %}
 </select></label>
-<label for="barcode-file">Barcode sheet</label>
-(<a href="#barcode-format" aria-haspopup="dialog" onclick="document.getElementById('barcode-format').showModal(); return false">format details</a>)
-{% if editing %}<br><small>Uploading a sheet replaces the existing barcodes.</small>{% endif %}
-<input type="file" id="barcode-file" name="barcode_file">
+{{ ui.upload() }}
+{% if editing %}<p>Uploading a replacement sheet will open a review before saving.
+<a href="{{ url_for('menu.download_sheet', key=sample.id) }}">Download current sheet</a></p>{% endif %}
 <label>Note<textarea name="note"></textarea></label>
 <button>{{ 'Save changes' if editing else 'Register sample' }}</button></form>
 {% if editing %}<p><a href="{{ url_for('menu.view_sample', sample_id=sample.id) }}">Cancel</a></p>{% endif %}
-<dialog id="barcode-format" aria-labelledby="barcode-format-title">
-<h2 id="barcode-format-title">Barcode sheet format</h2>
-<p>Barcode sheets should be 2 or 3 column tab delimited text files with no header line. The fields should be:</p>
-<ol>
-<li>Sub-sample name</li>
-<li>Barcode 1 sequence</li>
-<li>Barcode 2 sequence (optional)</li>
-</ol>
-<p>All sequence combinations must be unique.</p>
-<form method="dialog"><button autofocus>Close</button></form>
-</dialog>
 {% endblock %}

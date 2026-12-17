@@ -163,6 +163,73 @@ receive a single-use email link to set a password. Links expire after 24 hours.
 Users can request a fresh link from “Set or reset your password” on the login
 page once every 30 minutes. Existing passwords remain valid until replaced.
 
+## Sample sheets
+
+Download the template from **Add New Sample** or **Edit sample**. Save it as
+CSV UTF-8 (comma delimited). Import spreadsheet columns as text to retain identifiers
+such as 001. The first three headers are required and the remaining headers
+are your choice. For example, the following fields are separated by commas.
+
+```text
+Name,Barcode1,Barcode2,Genotype,Treatment,Replicate
+Control_1,ACGT,TGCA,WT,Control,001
+Treated_1,TGCA,ACGT,KO,Treated,001
+```
+
+Use one format per sheet. For single barcodes leave Barcode2 empty, retaining
+the comma separator. For whole-sample metadata use one row with both barcode
+fields empty. Give each row and column a unique name. Barcode combinations must
+be unique with consistent lengths. Aliases are expanded on import. The upload
+limit is 2 MiB and 10,000 data rows. Earlier TSV sheets are accepted.
+Legacy two- or three-column headerless barcode files remain supported and contain no metadata.
+
+Open **Barcodes and Metadata** on a sample to download its current sheet.
+The CSV uses a UTF-8 byte order mark for Excel and follows the displayed row
+and column order. Sierra prefixes formula-like
+cells and leading apostrophes with an apostrophe on export and reverses that
+escaping on import. Use **Upload replacement sheet** to review the changes and
+confirm within 30 minutes. Omitted columns and rows will be removed. Previews
+are rejected if the stored sheet changes before confirmation. The revision
+tracks changes since preview, without storing past versions.
+
+Owners and administrators can replace sheets. Read-only users and people with
+a sample sharing link can see and download the metadata. Review existing
+sharing links before adding sensitive material.
+
+Owners can edit barcodes unless the sample has run on a lane shared with
+another sample. On a shared run they can still change names, metadata and
+row order. Administrators can edit barcodes after any run. All barcode
+changes must remain compatible with every shared lane, pending or run.
+
+### Database requirements
+
+The existing `barcode` table remains the source of sequences and names. The
+`sample_sheet` table stores the ordered column names and row values in a JSON
+document, referencing the corresponding barcode IDs. A whole-sample row has
+a null barcode ID and its own name. Existing samples need no backfill.
+
+For installations without the table, run the following once in the Sierra
+database. The explicit JSON validity constraint supports MariaDB 10.3.
+
+```sql
+CREATE TABLE sample_sheet (
+    sample_id INT NOT NULL PRIMARY KEY,
+    metadata LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    revision INT UNSIGNED NOT NULL DEFAULT 1,
+    updated DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    updated_by INT DEFAULT NULL,
+    KEY updated_by (updated_by),
+    CONSTRAINT valid_sample_sheet_json CHECK (JSON_VALID(metadata))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+Both `barcode` and `sample_sheet` must use InnoDB for transactional sheet
+replacement. The application account needs SELECT, INSERT, UPDATE and DELETE
+on both tables. Older installations may lack UPDATE on `barcode`. With a
+MyISAM `sample` table, Sierra also uses DELETE on `sample` to clean up a newly
+registered sample if initial sheet storage fails. Check these permissions for
+the actual application account and host.
+
 ## Sample attachments
 
 Set `FILES_DIR` to a private writable directory outside the static directory.

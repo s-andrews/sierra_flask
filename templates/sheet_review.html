@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% import "forms.html" as f with context %}
+{% import "sheet.html" as ui with context %}
+{% block content %}
+<h1>Review sample sheet changes · Sample {{ key }}</h1>
+<p>Check the replacement below. Any rows or fields omitted from the upload will be removed.</p>
+{% if request.endpoint == 'menu.edit_sample' %}<p>Confirming also saves your other sample edits.</p>{% endif %}
+<table class="sample-details">
+{% for label, count in changes.items() %}
+<tr><th>{{ label }}</th><td>{{ count }}</td></tr>
+{% endfor %}
+</table>
+{% if removed %}<p role="alert">Fields to remove — {{ removed|join(', ') }}</p>{% endif %}
+{% if replacing_whole %}<p role="alert">This replaces the whole-sample metadata with barcoded rows.</p>{% endif %}
+<h2>Proposed sheet</h2>
+{{ ui.table(sheet) }}
+<form method="post" enctype="multipart/form-data" class="sheet-tools">
+{{ f.token() }}
+{% for field, value in request.form.items() if field not in ('csrf', 'preview') %}
+<input type="hidden" name="{{ field }}" value="{{ value }}">
+{% endfor %}
+{% for chunk in chunks %}<input type="hidden" name="preview" value="{{ chunk }}">{% endfor %}
+<button>Confirm replacement</button>
+<a href="{{ url_for('menu.view_sample', sample_id=key, show_barcodes=1, _anchor='barcodes') }}">Cancel</a>
+</form>
+{% endblock %}
