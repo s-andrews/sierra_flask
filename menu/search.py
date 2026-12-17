@@ -24,18 +24,21 @@ def owners():
     return [(key, f"{first} {last}") for key, first, last in people]
 
 
+def type_groups(table):
+    groups = {"Active": [], "Retired": []}
+    for key, name, retired in rows(f"SELECT id,name,retired FROM {table} ORDER BY name"):
+        groups["Retired" if retired else "Active"].append((key, name))
+    return groups
+
+
 @menu.get("/search")
 def search():
     args = request.args
     kind = args.get("kind")
     if kind in ("runs", "people"):
         admin_only()
-    users = owners()
-    runs = {"Active run types": [], "Retired run types": []}
-    if session["is_admin"]:
-        for key, name, retired in rows("SELECT id,name,retired FROM run_type ORDER BY name"):
-            runs["Retired run types" if retired else "Active run types"].append((key, name))
-    choices = dict(users=users, types=rows("SELECT id,name FROM sample_type ORDER BY name"), runs=runs)
+    choices = dict(users=owners(), types=type_groups("sample_type"),
+                   runs=type_groups("run_type") if session["is_admin"] else {})
     if not kind:
         return render_template("search.html", **choices)
     params = []
@@ -47,12 +50,8 @@ def search():
             return
         if numeric and not value.isdecimal():
             raise BadRequest("IDs must be numbers.")
-        if "*" in value:
-            filters.append(column + " LIKE %s")
-            params.append(value.replace("%", r"\%").replace("_", r"\_").replace("*", "%"))
-        else:
-            filters.append(column + "=%s")
-            params.append(value)
+        filters.append(f"{column}=%s" if numeric else f"LOCATE(%s, {column}) > 0")
+        params.append(value)
 
     if kind == "samples":
         headers = ["ID", "Sample", "Type", "Lanes requested", "Received", "Owner", "Run lane IDs"]

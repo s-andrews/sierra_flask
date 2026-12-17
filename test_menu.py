@@ -315,7 +315,7 @@ class MenuTests(unittest.TestCase):
         self.assertIn(b'<button>Upload</button>', page)
         self.assertIn(b'name="sample_sheet"', page)
         self.assertIn(b"ACGT", page)
-        self.assertIn(b"Example", self.client.get("/search?kind=samples&name=Ex*").data)
+        self.assertIn(b"Example", self.client.get("/search?kind=samples&name=amp").data)
         self.submit("/change_details", action="grant", email="user1@example.org")
         with app.app_context():
             permission = one("SELECT id FROM person_permission WHERE owner_person_id=2 AND permission_person_id=1")[0]
@@ -1042,6 +1042,27 @@ class MenuTests(unittest.TestCase):
             self.assertNotIn(b"/remove_barcode", page)
             self.assertNotIn(b"Delete barcode", page)
 
+    def test_search_sections_and_literal_text(self):
+        with app.app_context():
+            write("INSERT INTO sample_type (name,retired) VALUES ('LiveType',0),('HistoricType',1)")
+            write("INSERT INTO sample (person_id,users_sample_name) VALUES (2,%s),(2,%s)",
+                  "Before*%_After", "Before123After")
+            write("INSERT INTO person (first_name,last_name,email) VALUES ('Alexandra','Anderson','special@example.org')")
+        page = self.client.get("/search").data
+        self.assertEqual(page.count(b'<details name="search-sections">'), 3)
+        self.assertNotIn(b'Use *', page)
+        groups = dict(re.findall(rb'<optgroup label="([^"]+)">(.*?)</optgroup>', page, re.S))
+        self.assertIn(b'>LiveType</option>', groups[b"Active sample types"])
+        self.assertIn(b'>HistoricType</option>', groups[b"Retired sample types"])
+        for text in ("*", "%", "_", "ore*%_A"):
+            result = self.client.get("/search", query_string=dict(kind="samples", name=text)).data
+            self.assertIn(b"Before*%_After", result)
+            self.assertNotIn(b"Before123After", result)
+            self.assertEqual(result.count(b'<details name="search-sections" open>'), 1)
+        for field, value in (("first_name", "exan"), ("last_name", "ders"), ("email", "cial@exa")):
+            result = self.client.get("/search", query_string={"kind": "people", field: value}).data
+            self.assertIn(b"special@example.org", result)
+
     def test_search_dates_and_run_types(self):
         with app.app_context():
             kind = write("INSERT INTO run_type (name,lanes,retired) VALUES ('Past type',1,1)")
@@ -1054,7 +1075,8 @@ class MenuTests(unittest.TestCase):
                            VALUES (2,'DateTestSample','2026-12-14 23:59:59')""")
         page = self.client.get("/search").data
         self.assertEqual(page.count(b'<input type="date"'), 4)
-        active, retired = re.findall(rb'<optgroup label="[^"]+">(.*?)</optgroup>', page, re.S)
+        self.assertIn(b"DateTestFolder", self.client.get("/search?kind=runs&name=TestFol").data)
+        active, retired = re.findall(rb'<optgroup label="[^"]+ run types">(.*?)</optgroup>', page, re.S)
         self.assertIn(b'>Test</option>', active)
         self.assertIn(b'>Past type</option>', retired)
         for query, label in [(f"kind=runs&run_type={kind}", b"DateTestFolder"),
