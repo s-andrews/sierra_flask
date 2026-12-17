@@ -296,21 +296,6 @@ def replace_sheet(key):
     return redirect(url_for("menu.view_sample", sample_id=key, _anchor="barcodes"))
 
 
-@menu.post("/remove_barcode")
-def remove_barcode():
-    key = request.form.get("sample_id", type=int)
-    sample_record(key, edit=True)
-    barcode_id = request.form.get("barcode_id", type=int)
-    if not barcode_id or request.form.get("confirmed") != "yes":
-        raise BadRequest("Confirm the barcode deletion first.")
-    with sheets.updating(key) as old:
-        remaining = [e for e in old.entries if e.barcode_id != barcode_id]
-        if len(remaining) == len(old.entries):
-            abort(404)
-        sheets.save(key, old, sheets.Sheet(old.columns, remaining))
-    return redirect(url_for("menu.view_sample", sample_id=key, _anchor="barcodes"))
-
-
 @menu.post("/add_authkey")
 def add_authkey():
     key = request.form.get("sample_id", type=int)

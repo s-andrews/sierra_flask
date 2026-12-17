@@ -19,15 +19,12 @@
 <p><a class="id-button" href="{{ url_for('menu.edit_sample', sample_id=sample.id) }}">Edit sample</a></p>
 {% endif %}
 <h2>Lanes</h2>{{ f.table(['ID','Flowcell ID','Lane number'],lanes,lane_column=0,lane_buttons=true) }}
-{% set count = sheet.entries|length %}
-{% set fields = sheet.columns|length %}
-{% set unit = 'whole sample' if count and not sheet.barcoded else 'sub-sample' if count == 1 else 'sub-samples' %}
-<h2 id="barcodes">Barcodes and Metadata ({{ count }} {{ unit }}, {{ fields }} metadata field{{ '' if fields == 1 else 's' }})</h2>
+<h2 id="barcodes">Barcodes and Metadata</h2>
 <div class="sheet-tools">
 <a class="id-button" href="{{ url_for('menu.download_sheet', key=sample.id, authkey=request.args.get('authkey')) }}">Download sample sheet</a>
 {% if sheet.updated %}<small>Last updated{% if sheet.author %} by {{ sheet.author }}{% endif %} on {{ sheet.updated }} · Revision {{ sheet.revision }}</small>{% endif %}
 </div>
-{% if sheet.entries %}{{ ui.table(sheet, sample.id, can_edit and not barcodes_locked) }}
+{% if sheet.entries %}{{ ui.table(sheet) }}
 {% else %}<p>No barcodes or metadata recorded.</p>{% endif %}
 {% if can_edit %}
 {% if barcodes_locked %}<p>This sample has been run on a shared lane. You can update metadata and names while keeping the same barcode combinations.</p>{% endif %}
@@ -50,8 +47,8 @@
 {% else %}<tr><td colspan="4">No notes</td></tr>{% endfor %}
 </tbody></table>
 {% if can_edit %}
-<details class="file-group">
-<summary><h3>Add a note</h3></summary>
+<details>
+<summary>Add a note</summary>
 <form class="sample-form" method="post" action="{{ url_for('menu.add_note') }}" enctype="multipart/form-data">
 {{ f.token() }}
 <input type="hidden" name="sample_id" value="{{ sample.id }}">
@@ -121,8 +118,8 @@ for (const button of document.querySelectorAll('.copy-link')) {
     });
 }
 </script>
-<details class="file-group">
-<summary><h3>Create a new sharing link</h3></summary>
+<details>
+<summary>Create a new sharing link</summary>
 <form class="sample-form" method="post" action="{{ url_for('menu.add_authkey') }}">
 {{ f.token() }}
 <input type="hidden" name="sample_id" value="{{ sample.id }}">
